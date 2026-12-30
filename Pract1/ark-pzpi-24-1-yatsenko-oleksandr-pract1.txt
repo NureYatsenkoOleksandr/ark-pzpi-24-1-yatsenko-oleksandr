@@ -1,0 +1,405 @@
+                 Харківський національний університет радіоелектроніки
+                              Факультет комп’ютерних наук
+                              Катедра програмної інженерії
+
+
+                                          ЗВІТ
+                              до практичного завдання № 1
+                       з дисципліни «Аналіз та рефакторинґ коду»
+         на тему: «Основні рекомендації щодо написання чистого коду мовою C++»
+
+
+                                                        Виконав
+                                                        ст. гр. ПЗПІ-24-1
+                                                        Яценко Олександр
+                                                        
+                                                        Перевірив
+                                                        Лещинський В. О.
+
+
+                                      Харків 2026
+
+
+1 ЗАВДАННЯ
+
+    Мета роботи: дослідити основні рекомендації щодо написання якісного та чистого коду
+обраною мовою програмування, пояснити їх і показати на прикладах коду.
+    Для виконання завдання необхідно:
+    — обрати мову програмування та узгодити вибір із викладачем;
+    — ознайомитися з рекомендаціями щодо стилю, найменування, структури коду,
+рефакторинґу, продуктивності, обробки помилок, тестування та документування;
+    — підготувати приклади коду, які демонструють застосування рекомендацій;
+    — пояснити, чому кожне правило важливе для обраної мови, до чого призводить його
+порушення та як воно впливає на підтримку коду;
+    — підготувати презентацію зі вступом, основними рекомендаціями та висновками.
+
+
+2 ОПИС ВИКОНАНОЇ РОБОТИ
+
+    Для аналізу обрано мову C++. Це компільована мова зі статичною типізацією, яка
+підтримує процедурний, об’єктно-орієнтований, узагальнений і функціональний стилі.
+Збирача сміття в ній немає, а частина помилок спричиняє невизначену поведінку, тому
+якість коду прямо впливає на надійність програми.
+    Рекомендації дібрано з урахуванням C++ Core Guidelines [1] та Google C++ Style Guide
+[2]. Усі приклади стосуються обліку посилок. Повні тексти програм наведено в додатку Б,
+слайди презентації — у додатку А.
+
+2.1 Змістовні імена та єдиний стиль
+
+    Правило. На весь проєкт обирають один стиль: типи в PascalCase, функції та змінні в
+camelCase, константи з префіксом k.
+    Обґрунтування. Єдиного обов’язкового стилю найменування в C++ немає, а тип double не
+підказує, чи це вага, ціна або температура. Імена на зразок d або r змушують читати всю
+функцію, тому величини легко переплутати.
+    Приклад. Функцію calc замінено функцією sumDeliveredWeight, а число 2 — значенням
+переліку Status::Delivered (рис. А.4). Вектор тепер передається за константним
+посиланням, тож зайвого копіювання немає:
+  1  double sumDeliveredWeight(
+  2      const std::vector<Parcel>& parcels);
+
+    Вплив на підтримку. Повне ім’я легко знайти пошуком, а новий учасник команди розуміє
+код без додаткових пояснень.
+
+2.2 Керування ресурсами за принципом RAII
+
+    Правило. Ресурс належить об’єкту, деструктор якого його звільняє. Замість new і
+delete використовують std::make_unique.
+    Обґрунтування. Деструктор локального об’єкта спрацьовує на кожному шляху виходу з
+функції. За ручного керування пропущений delete дає витік пам’яті, а повторний спричиняє
+невизначену поведінку.
+    Приклад. У початковій версії printLabel ранній return оминав delete, і пам’ять
+втрачалася. Після заміни (рис. А.6) об’єктом володіє розумний вказівник:
+  1  const auto label =
+  2      std::make_unique<Label>(parcelId);
+
+    Вплив на підтримку. Тип вказівника показує, хто володіє ресурсом, тому нову гілку
+можна додати без ручного звільнення пам’яті.
+
+2.3 Одна функція — одне завдання
+
+    Правило. Функція робить одну справу, а особливі випадки перевіряє на початку й
+одразу завершує роботу.
+    Обґрунтування. Код C++ містить багато деталей про типи та пам’ять, тому зайва
+вкладеність швидко приховує основну логіку. Однакові гілки повторюються, і частину з них
+забувають виправити.
+    Приклад. У функції canHandOver три рівні вкладених умов замінено послідовними
+перевірками (рис. А.8):
+  1  if (!parcel.isSealed) return false;
+  2  if (!parcel.hasOperator) return false;
+  3
+  4  return !parcel.hasOpenClaim;
+
+    Обидві версії порівняно для всіх восьми комбінацій умов: результати збігаються.
+    Вплив на підтримку. Нову умову додають одним рядком, а малу функцію легко
+перейменувати, перенести або протестувати.
+
+2.4 Явна обробка помилок
+
+    Правило. Якщо функція не може виконати завдання, вона кидає виняток типу, похідного
+від std::exception.
+    Обґрунтування. Компілятор зазвичай не змушує перевіряти код повернення, а потоки
+введення типово не кидають винятків. Порожній рядок замість помилки виглядає як
+правильний результат, і збій проявляється в іншому місці.
+    Приклад. Функція readRoute тепер розрізняє дві ситуації: файл не відкрито або
+маршруту в ньому немає (рис. А.10):
+  1  if (!file) {
+  2    throw std::runtime_error(
+  3        "Cannot open " + path.string());
+  4  }
+
+    Вплив на підтримку. Повідомлення винятку називає файл і причину, а обробку збоїв
+можна зібрати в одному блоці catch.
+
+2.5 Документування та тестування
+
+    Правило. Призначення, одиниці вимірювання та винятки описують у коментарях Doxygen
+[3], а очікувану поведінку перевіряють тестами GoogleTest [4].
+    Обґрунтування. З типу double не видно, що вага вказана в кілограмах, а ціна в
+гривнях. Без тестів після рефакторинґу невідомо, чи не змінилася поведінка програми.
+    Приклад. Для функції getPrice написано опис і два тести (рис. А.11). Перший
+перевіряє ціну для двох кілограмів: 50 + 2 · 20 = 90 грн. Другий перевіряє, що нульова
+вага спричиняє виняток. Обидва тести пройдено.
+    Вплив на підтримку. Документацію можна створити автоматично, а помилку після зміни
+коду покаже тест.
+
+2.6 Використані програмні інструменти
+
+    Приклади скомпільовано компілятором GCC за стандартом C++20 з параметрами -Wall
+-Wextra без попереджень. Тести виконано засобами GoogleTest. Для подальшої перевірки
+якості коду доцільно використовувати clang-tidy та AddressSanitizer.
+
+
+3 ВИСНОВКИ
+
+    — Було розглянуто п’ять рекомендацій щодо написання чистого коду мовою C++:
+змістовні імена, керування ресурсами за принципом RAII, короткі функції, явну обробку
+помилок, документування й тестування.
+    — Для кожної рекомендації підготовлено приклад коду, пояснено її важливість,
+наслідки порушення та вплив на підтримку.
+    — Отримано навички застосування розумних вказівників, винятків, коментарів Doxygen і
+тестів GoogleTest.
+    — Встановлено, що дотримання рекомендацій полегшує читання коду, запобігає витокам
+пам’яті, спрощує пошук помилок і робить рефакторинґ безпечнішим.
+
+
+4 ВИКОРИСТАНІ ДЖЕРЕЛА
+
+    1. Stroustrup B., Sutter H. (eds.). C++ Core Guidelines. URL:
+https://github.com/isocpp/CppCoreGuidelines (дата звернення: 30.12.2026).
+    2. Google C++ Style Guide. URL: https://google.github.io/styleguide/cppguide.html
+(дата звернення: 30.12.2026).
+    3. Documenting the code. Doxygen Manual. URL:
+https://www.doxygen.nl/manual/docblocks.html (дата звернення: 30.12.2026).
+    4. GoogleTest Primer. GoogleTest User’s Guide. URL:
+https://google.github.io/googletest/primer.html (дата звернення: 30.12.2026).
+
+
+ДОДАТОК А
+Слайди презентації
+
+[Зображення слайда 1 наведено у PDF-версії звіту]
+Рисунок А.1 — Титульний слайд презентації
+
+[Зображення слайда 2 наведено у PDF-версії звіту]
+Рисунок А.2 — Особливості мови C++
+
+[Зображення слайда 3 наведено у PDF-версії звіту]
+Рисунок А.3 — Рекомендація щодо найменування
+
+[Зображення слайда 4 наведено у PDF-версії звіту]
+Рисунок А.4 — Приклад коду до і після зміни імен
+
+[Зображення слайда 5 наведено у PDF-версії звіту]
+Рисунок А.5 — Рекомендація щодо керування пам’яттю
+
+[Зображення слайда 6 наведено у PDF-версії звіту]
+Рисунок А.6 — Приклад коду з unique_ptr
+
+[Зображення слайда 7 наведено у PDF-версії звіту]
+Рисунок А.7 — Рекомендація щодо побудови функцій
+
+[Зображення слайда 8 наведено у PDF-версії звіту]
+Рисунок А.8 — Приклад коду з раннім виходом
+
+[Зображення слайда 9 наведено у PDF-версії звіту]
+Рисунок А.9 — Рекомендація щодо обробки помилок
+
+[Зображення слайда 10 наведено у PDF-версії звіту]
+Рисунок А.10 — Приклад коду з винятками
+
+[Зображення слайда 11 наведено у PDF-версії звіту]
+Рисунок А.11 — Приклад документування та тестування
+
+[Зображення слайда 12 наведено у PDF-версії звіту]
+Рисунок А.12 — Висновки
+
+
+
+ДОДАТОК Б
+Програмний код
+
+
+Б.1 Приклад оформлення програмного коду
+
+    GitHub репозиторій:
+https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Pract1/ark-pzpi-24-1-yatsenko-oleksandr-pract1/price.h
+  1  #pragma once
+  2
+  3  #include <stdexcept>
+  4
+  5  constexpr double kBasePrice = 50.0;
+  6  constexpr double kPricePerKg = 20.0;
+  7
+  8  /// @brief Returns the delivery price in UAH.
+  9  /// @param weightKg Parcel weight, kg.
+ 10  /// @throws std::invalid_argument if not > 0
+ 11  inline double getPrice(double weightKg) {
+ 12    if (weightKg <= 0.0) {
+ 13      throw std::invalid_argument("weight <= 0");
+ 14    }
+ 15    return kBasePrice + weightKg * kPricePerKg;
+ 16  }
+
+
+Б.2 Приклад програмного коду до рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Pract1/ark-pzpi-24-1-yatsenko-oleksandr-pract1/parcel_before.cpp
+  1  #include <filesystem>
+  2  #include <fstream>
+  3  #include <string>
+  4  #include <vector>
+  5
+  6  namespace fs = std::filesystem;
+  7
+  8  struct P {
+  9    int s;
+ 10    double w;
+ 11  };
+ 12
+ 13  struct Parcel {
+ 14    bool isSealed;
+ 15    bool hasOperator;
+ 16    bool hasOpenClaim;
+ 17  };
+ 18
+ 19  class Label {
+ 20  public:
+ 21    explicit Label(int parcelId) : parcelId_(parcelId) {}
+ 22    bool isValid() const { return parcelId_ > 0; }
+ 23    void print() const {}
+ 24
+ 25  private:
+ 26    int parcelId_;
+ 27  };
+ 28
+ 29  // Рекомендація 1: незрозумілі імена
+ 30  double calc(std::vector<P> d) {
+ 31    double r = 0;
+ 32    for (size_t i = 0; i < d.size(); i++) {
+ 33      if (d[i].s == 2) r += d[i].w;
+ 34    }
+ 35    return r;
+ 36  }
+ 37
+ 38  // Рекомендація 2: ручне керування пам'яттю
+ 39  void printLabel(int parcelId) {
+ 40    Label* label = new Label(parcelId);
+ 41
+ 42    if (!label->isValid()) {
+ 43      return;  // витік пам'яті
+ 44    }
+ 45
+ 46    label->print();
+ 47    delete label;
+ 48  }
+ 49
+ 50  // Рекомендація 3: вкладені умови
+ 51  bool canHandOver(const Parcel& parcel) {
+ 52    if (parcel.isSealed) {
+ 53      if (parcel.hasOperator) {
+ 54        if (!parcel.hasOpenClaim) {
+ 55          return true;
+ 56        } else {
+ 57          return false;
+ 58        }
+ 59      } else {
+ 60        return false;
+ 61      }
+ 62    }
+ 63    return false;
+ 64  }
+ 65
+ 66  // Рекомендація 4: помилку приховано
+ 67  std::string readRoute(const fs::path& path) {
+ 68    std::ifstream file(path);
+ 69    if (!file) {
+ 70      return "";
+ 71    }
+ 72
+ 73    std::string route;
+ 74    std::getline(file, route);
+ 75    return route;
+ 76  }
+
+
+Б.3 Приклад програмного коду після рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Pract1/ark-pzpi-24-1-yatsenko-oleksandr-pract1/parcel_after.cpp
+  1  #include <filesystem>
+  2  #include <fstream>
+  3  #include <memory>
+  4  #include <stdexcept>
+  5  #include <string>
+  6  #include <vector>
+  7
+  8  namespace fs = std::filesystem;
+  9
+ 10  enum class Status { Created, Delivered };
+ 11
+ 12  struct Parcel {
+ 13    Status status;
+ 14    double weightKg;
+ 15    bool isSealed;
+ 16    bool hasOperator;
+ 17    bool hasOpenClaim;
+ 18  };
+ 19
+ 20  class Label {
+ 21  public:
+ 22    explicit Label(int parcelId) : parcelId_(parcelId) {}
+ 23    bool isValid() const { return parcelId_ > 0; }
+ 24    void print() const {}
+ 25
+ 26  private:
+ 27    int parcelId_;
+ 28  };
+ 29
+ 30  // Рекомендація 1: змістовні імена, передавання за посиланням
+ 31  double sumDeliveredWeight(
+ 32      const std::vector<Parcel>& parcels) {
+ 33    double totalWeightKg = 0.0;
+ 34
+ 35    for (const auto& parcel : parcels) {
+ 36      if (parcel.status == Status::Delivered) {
+ 37        totalWeightKg += parcel.weightKg;
+ 38      }
+ 39    }
+ 40
+ 41    return totalWeightKg;
+ 42  }
+ 43
+ 44  // Рекомендація 2: RAII та std::unique_ptr
+ 45  void printLabel(int parcelId) {
+ 46    const auto label =
+ 47        std::make_unique<Label>(parcelId);
+ 48
+ 49    if (!label->isValid()) {
+ 50      return;  // пам'ять звільнено
+ 51    }
+ 52
+ 53    label->print();
+ 54  }
+ 55
+ 56  // Рекомендація 3: ранній вихід
+ 57  bool canHandOver(const Parcel& parcel) {
+ 58    if (!parcel.isSealed) return false;
+ 59    if (!parcel.hasOperator) return false;
+ 60
+ 61    return !parcel.hasOpenClaim;
+ 62  }
+ 63
+ 64  // Рекомендація 4: виняток із причиною збою
+ 65  std::string readRoute(const fs::path& path) {
+ 66    std::ifstream file(path);
+ 67    if (!file) {
+ 68      throw std::runtime_error(
+ 69          "Cannot open " + path.string());
+ 70    }
+ 71
+ 72    std::string route;
+ 73    if (!std::getline(file, route)) {
+ 74      throw std::runtime_error(
+ 75          "No route in " + path.string());
+ 76    }
+ 77    return route;
+ 78  }
+
+
+Б.4 Модульні тести для розрахунку ціни
+
+    GitHub репозиторій:
+https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Pract1/ark-pzpi-24-1-yatsenko-oleksandr-pract1/price_test.cpp
+  1  #include <gtest/gtest.h>
+  2
+  3  #include "price.h"
+  4
+  5  TEST(GetPriceTest, AddsPricePerKilogram) {
+  6    EXPECT_DOUBLE_EQ(getPrice(2.0), 90.0);
+  7  }
+  8
+  9  TEST(GetPriceTest, RejectsZeroWeight) {
+ 10    EXPECT_THROW(getPrice(0.0),
+ 11                 std::invalid_argument);
+ 12  }

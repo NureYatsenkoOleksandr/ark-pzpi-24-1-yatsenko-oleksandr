@@ -1,0 +1,430 @@
+                 Харківський національний університет радіоелектроніки
+                              Факультет комп’ютерних наук
+                              Катедра програмної інженерії
+
+
+                                          ЗВІТ
+                              до практичного завдання № 2
+                       з дисципліни «Аналіз та рефакторинґ коду»
+              на тему: «Методи рефакторинґу коду програмного забезпечення»
+
+
+                                                        Виконав
+                                                        ст. гр. ПЗПІ-24-1
+                                                        Яценко Олександр
+                                                        
+                                                        Перевірив
+                                                        Лещинський В. О.
+
+
+                                      Харків 2026
+
+
+1 ЗАВДАННЯ
+
+    Мета роботи: засвоїти основні методи рефакторинґу коду на прикладах із власного
+програмного проєкту, навчитися знаходити проблеми в коді та усувати їх відповідними
+методами.
+    Для виконання завдання необхідно:
+    — обрати три методи рефакторинґу з книги М. Фаулера «Refactoring. Improving the
+Design of Existing Code» та узгодити вибір із викладачем;
+    — навести приклади власного коду, який потребує покращення;
+    — для кожного методу описати проблему, показати код до і після рефакторинґу та
+пояснити переваги;
+    — підготувати презентацію зі вступом, трьома прикладами та висновками.
+
+
+2 ОПИС ВИКОНАНОЇ РОБОТИ
+
+    Для роботи використано власний проєкт BusDB: вебзастосунок автобусних перевезень
+[2]. Приклади взято з REST API на Python і FastAPI, файл main.py. З книги М. Фаулера [1]
+обрано три методи:
+    — Extract Function (виділення функції), с. 106;
+    — Replace Nested Conditional with Guard Clauses (заміна вкладених умов граничними
+операторами), с. 266;
+    — Parameterize Function (параметризація функції), с. 310.
+    У першому виданні книги методи Extract Function і Parameterize Function мали назви
+Extract Method і Parameterize Method [4]. Повні фрагменти коду наведено в додатку Б,
+слайди — у додатку А.
+
+2.1 Extract Function
+
+    Опис проблеми. Функція get_trip на 55 рядків виконує два SQL-запити, перевіряє
+наявність рейсу, рахує підсумок і складає відповідь (Б.1). Щоб знайти формулу вільних
+місць, треба прочитати запити, які її не стосуються. Розрахунок не можна викликати
+окремо, тому для його перевірки потрібне підключення до SQL Server.
+    Пояснення методу. Фрагмент коду з чіткою метою переносять в окрему функцію, назва
+якої пояснює цю мету. Розрахунок підсумку залежить лише від місткості автобуса та списку
+квитків, тому його легко виділити.
+    Результат. Запити перенесено у load_trip, розрахунок — у trip_summary (Б.2, рис.
+А.4). Основна функція читається як план дій:
+  1  head, tickets = load_trip(trip_id)
+  2  return {
+  3      # trip, route, bus, driver, tickets
+  4      "summary": trip_summary(head["capacity"], tickets),
+  5  }
+
+    Переваги. Функція get_trip скоротилася з 55 до 17 рядків. Якщо зміниться формула
+вільних місць, правити доведеться лише trip_summary. Для її тесту достатньо числа та
+списку квитків, без бази даних.
+
+2.2 Replace Nested Conditional with Guard Clauses
+
+    Опис проблеми. Обробник sql_error_handler обирає HTTP-статус через if усередині
+гілки else, а умову number >= 50000 записано двічі (Б.3). Щоб дізнатися статус для
+однієї помилки, треба подумки пройти всі гілки. Нове правило легко поставити не в ту
+гілку, і тоді клієнт отримає хибний статус.
+    Пояснення методу. Кожен особливий випадок перевіряють окремою умовою та одразу
+завершують оператором return. Після цього про нього вже не треба пам’ятати під час
+читання наступного коду.
+    Результат. Вибір статусу винесено у функцію http_status із послідовними правилами
+(Б.4, рис. А.7):
+  1  if number is None:
+  2      return 503 if sqlstate in CONNECTION_STATES else 500
+  3
+  4  is_custom = number >= 50000
+  5  if is_custom and path.startswith("/api/admin"):
+  6      return ADMIN_STATUS_BY_CODE.get(number, 422)
+
+    Переваги. Вкладених гілок else більше немає, а назва is_custom пояснює зміст числа
+50000. Новий випадок додають окремою умовою, не змінюючи сусідніх. Вибір статусу можна
+перевірити простим викликом функції.
+
+2.3 Parameterize Function
+
+    Опис проблеми. Функції delete_ticket і delete_route виконують однакові кроки: запит
+DELETE, перевірку кількості видалених рядків і відповідь 404 (Б.5). Відрізняються лише
+таблиця та текст помилки. Кожну зміну доведеться вносити двічі, інакше квитки й маршрути
+видалятимуться по-різному.
+    Пояснення методу. Якщо функції мають однакову логіку й різняться лише значеннями, їх
+замінюють однією функцією, а відмінності передають як параметри.
+    Результат. Спільні кроки виконує функція delete_or_404 (Б.6, рис. А.10):
+  1  delete_or_404(
+  2      "DELETE FROM Ticket WHERE ticket_id = ?",
+  3      ticket_id, "Квиток не знайдено."
+  4  )
+
+    Переваги. Дублювання усунуто: щоб додати журнал видалень або змінити код відповіді,
+достатньо виправити одну функцію. Запити лишилися параметризованими, тому захист від
+SQL-ін’єкцій збережено.
+
+2.4 Перевірка результату
+
+    Рефакторинґ не повинен змінювати поведінку програми. Щоб це перевірити, обидві
+версії API отримали однакові 221 запит до рейсів, видалення та адміністративних дій,
+зокрема з помилками SQL Server. Статуси, тіла відповідей і SQL-запити збіглися. Базу
+даних під час перевірки було замінено імітацією.
+
+2.5 Використані програмні інструменти
+
+    Використано мову Python, фреймворк FastAPI [3] і бібліотеку pyodbc. Запити
+надсилалися через TestClient зі складу FastAPI. Код зберігається в репозиторії GitHub.
+
+
+3 ВИСНОВКИ
+
+    — Було розглянуто три методи рефакторинґу з книги М. Фаулера: Extract Function,
+Replace Nested Conditional with Guard Clauses та Parameterize Function.
+    — Отримано навички пошуку проблем у власному коді: занадто довгої функції, вкладених
+умов і дублювання.
+    — Функцію get_trip скорочено з 55 до 17 рядків, вибір HTTP-статусу подано
+послідовними правилами, а алгоритм видалення записано один раз.
+    — Порівняння відповідей на 221 запит показало, що поведінка програми не змінилася.
+Код став простішим для читання, тестування та розширення.
+
+
+4 ВИКОРИСТАНІ ДЖЕРЕЛА
+
+    1. Fowler M. Refactoring: Improving the Design of Existing Code. 2nd ed. Boston :
+Addison-Wesley, 2018. 448 p.
+    2. Яценко О. BusDB : програмний код вебзастосунку. GitHub. URL:
+https://github.com/Yatsenko-1041/busdb-web (дата звернення: 30.12.2026).
+    3. Handling Errors. FastAPI. URL:
+https://fastapi.tiangolo.com/tutorial/handling-errors/ (дата звернення: 30.12.2026).
+    4. Fowler M. Changes for the 2nd Edition of Refactoring. URL:
+https://www.martinfowler.com/articles/refactoring-2nd-changes.html (дата звернення:
+30.12.2026).
+
+
+ДОДАТОК А
+Слайди презентації
+
+[Зображення слайда 1 наведено у PDF-версії звіту]
+Рисунок А.1 — Титульний слайд презентації
+
+[Зображення слайда 2 наведено у PDF-версії звіту]
+Рисунок А.2 — Обрані методи рефакторинґу
+
+[Зображення слайда 3 наведено у PDF-версії звіту]
+Рисунок А.3 — Проблема довгої функції get_trip
+
+[Зображення слайда 4 наведено у PDF-версії звіту]
+Рисунок А.4 — Код до і після Extract Function
+
+[Зображення слайда 5 наведено у PDF-версії звіту]
+Рисунок А.5 — Переваги Extract Function
+
+[Зображення слайда 6 наведено у PDF-версії звіту]
+Рисунок А.6 — Проблема вкладених умов
+
+[Зображення слайда 7 наведено у PDF-версії звіту]
+Рисунок А.7 — Код до і після Guard Clauses
+
+[Зображення слайда 8 наведено у PDF-версії звіту]
+Рисунок А.8 — Переваги Guard Clauses
+
+[Зображення слайда 9 наведено у PDF-версії звіту]
+Рисунок А.9 — Проблема дублювання коду
+
+[Зображення слайда 10 наведено у PDF-версії звіту]
+Рисунок А.10 — Код до і після Parameterize Function
+
+[Зображення слайда 11 наведено у PDF-версії звіту]
+Рисунок А.11 — Переваги Parameterize Function
+
+[Зображення слайда 12 наведено у PDF-версії звіту]
+Рисунок А.12 — Висновки
+
+
+
+ДОДАТОК Б
+Програмний код
+
+
+Б.1 Функція get_trip до рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/Yatsenko-1041/busdb-web/blob/main/busapp/app/main.py#L185-L240
+  1  @app.get("/api/trips/{trip_id}")
+  2  def get_trip(trip_id: int):
+  3      """Усе про один рейс без дублювання: маршрут, автобус, водій і всі квитки."""
+  4      with get_cursor() as cur:
+  5          cur.execute(
+  6              """
+  7              SELECT t.trip_id, t.departure_time, t.arrival_time,
+  8                     r.route_id, r.origin, r.destination, r.distance_km,
+  9                     r.Information AS information,
+ 10                     b.bus_id, b.registration_number, b.model, b.capacity,
+ 11                     d.driver_id, d.name, d.surname, d.phone_number
+ 12              FROM Trip t
+ 13              JOIN Route r ON r.route_id = t.route_id
+ 14              JOIN Bus   b ON b.bus_id   = t.bus_id
+ 15              LEFT JOIN Driver d ON d.driver_id = b.driver_id
+ 16              WHERE t.trip_id = ?
+ 17              """,
+ 18              trip_id,
+ 19          )
+ 20          head = fetch_one(cur)
+ 21          if head is None:
+ 22              raise HTTPException(status_code=404, detail="Рейс не знайдено.")
+ 23
+ 24          cur.execute(
+ 25              """
+ 26              SELECT ticket_id, passenger_name, seat_number, price, Description AS description
+ 27              FROM Ticket
+ 28              WHERE trip_id = ?
+ 29              ORDER BY CASE WHEN seat_number IS NULL THEN 1 ELSE 0 END, seat_number, ticket_id
+ 30              """,
+ 31              trip_id,
+ 32          )
+ 33          tickets = fetch_all(cur)
+ 34
+ 35      capacity = head["capacity"]
+ 36      sold = len(tickets)
+ 37      revenue = sum((t["price"] or Decimal(0)) for t in tickets)
+ 38      return {
+ 39          "trip": {k: head[k] for k in ("trip_id", "departure_time", "arrival_time")},
+ 40          "route": {
+ 41              k: head[k] for k in ("route_id", "origin", "destination", "distance_km", "information")
+ 42          },
+ 43          "bus": {k: head[k] for k in ("bus_id", "registration_number", "model", "capacity")},
+ 44          "driver": (
+ 45              {k: head[k] for k in ("driver_id", "name", "surname", "phone_number")}
+ 46              if head["driver_id"] is not None
+ 47              else None
+ 48          ),
+ 49          "tickets": tickets,
+ 50          "summary": {
+ 51              "sold": sold,
+ 52              "capacity": capacity,
+ 53              "free": None if capacity is None else max(capacity - sold, 0),
+ 54              "revenue": revenue,
+ 55          },
+ 56      }
+
+
+Б.2 Функція get_trip після рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Pract2/ark-pzpi-24-1-yatsenko-oleksandr-pract2/main_after.py#L192-L252
+  1  def load_trip(trip_id: int):
+  2      """Читає рейс і його квитки. Якщо рейсу немає, повертає 404."""
+  3      with get_cursor() as cur:
+  4          cur.execute(
+  5              """
+  6              SELECT t.trip_id, t.departure_time, t.arrival_time,
+  7                     r.route_id, r.origin, r.destination, r.distance_km,
+  8                     r.Information AS information,
+  9                     b.bus_id, b.registration_number, b.model, b.capacity,
+ 10                     d.driver_id, d.name, d.surname, d.phone_number
+ 11              FROM Trip t
+ 12              JOIN Route r ON r.route_id = t.route_id
+ 13              JOIN Bus   b ON b.bus_id   = t.bus_id
+ 14              LEFT JOIN Driver d ON d.driver_id = b.driver_id
+ 15              WHERE t.trip_id = ?
+ 16              """,
+ 17              trip_id,
+ 18          )
+ 19          head = fetch_one(cur)
+ 20          if head is None:
+ 21              raise HTTPException(status_code=404, detail="Рейс не знайдено.")
+ 22
+ 23          cur.execute(
+ 24              """
+ 25              SELECT ticket_id, passenger_name, seat_number, price, Description AS description
+ 26              FROM Ticket
+ 27              WHERE trip_id = ?
+ 28              ORDER BY CASE WHEN seat_number IS NULL THEN 1 ELSE 0 END, seat_number, ticket_id
+ 29              """,
+ 30              trip_id,
+ 31          )
+ 32          tickets = fetch_all(cur)
+ 33      return head, tickets
+ 34
+ 35
+ 36  def trip_summary(capacity: Optional[int], tickets: list) -> dict:
+ 37      """Рахує продані та вільні місця й виручку рейсу."""
+ 38      sold = len(tickets)
+ 39      free = None if capacity is None else max(capacity - sold, 0)
+ 40      revenue = sum((t["price"] or Decimal(0)) for t in tickets)
+ 41      return {"sold": sold, "capacity": capacity, "free": free, "revenue": revenue}
+ 42
+ 43
+ 44  @app.get("/api/trips/{trip_id}")
+ 45  def get_trip(trip_id: int):
+ 46      """Усе про один рейс без дублювання: маршрут, автобус, водій і всі квитки."""
+ 47      head, tickets = load_trip(trip_id)
+ 48      return {
+ 49          "trip": {k: head[k] for k in ("trip_id", "departure_time", "arrival_time")},
+ 50          "route": {
+ 51              k: head[k] for k in ("route_id", "origin", "destination", "distance_km", "information")
+ 52          },
+ 53          "bus": {k: head[k] for k in ("bus_id", "registration_number", "model", "capacity")},
+ 54          "driver": (
+ 55              {k: head[k] for k in ("driver_id", "name", "surname", "phone_number")}
+ 56              if head["driver_id"] is not None
+ 57              else None
+ 58          ),
+ 59          "tickets": tickets,
+ 60          "summary": trip_summary(head["capacity"], tickets),
+ 61      }
+
+
+Б.3 Обробник помилок до рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/Yatsenko-1041/busdb-web/blob/main/busapp/app/main.py#L63-L82
+  1  @app.exception_handler(pyodbc.Error)
+  2  async def sql_error_handler(request: Request, exc: pyodbc.Error):
+  3      number, message = parse_sql_error(exc)
+  4      sqlstate = str(exc.args[0]) if exc.args else ""
+  5      if number is None and sqlstate in CONNECTION_STATES:
+  6          status = 503
+  7          message = (
+  8              "Не вдалося підключитися до SQL Server. Перевірте DB_SERVER, DB_NAME "
+  9              "і драйвер ODBC. " + message
+ 10          )
+ 11      else:
+ 12          default = 422 if number and number >= 50000 else 500  # користувацькі винятки
+ 13          if request.url.path.startswith("/api/admin") and number and number >= 50000:
+ 14              status = ADMIN_STATUS_BY_CODE.get(number, 422)
+ 15          else:
+ 16              status = STATUS_BY_CODE.get(number, default)
+ 17      return JSONResponse(
+ 18          status_code=status,
+ 19          content={"detail": {"code": number, "message": message, "source": "sql_server"}},
+ 20      )
+
+
+Б.4 Обробник помилок після рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Pract2/ark-pzpi-24-1-yatsenko-oleksandr-pract2/main_after.py#L63-L89
+  1  def http_status(number: Optional[int], sqlstate: str, path: str) -> int:
+  2      """HTTP-статус для помилки SQL Server. Кожен випадок має окремий вихід."""
+  3      if number is None:
+  4          return 503 if sqlstate in CONNECTION_STATES else 500
+  5
+  6      is_custom = number >= 50000  # користувацькі винятки THROW / RAISERROR
+  7      if is_custom and path.startswith("/api/admin"):
+  8          return ADMIN_STATUS_BY_CODE.get(number, 422)
+  9
+ 10      default = 422 if is_custom else 500
+ 11      return STATUS_BY_CODE.get(number, default)
+ 12
+ 13
+ 14  @app.exception_handler(pyodbc.Error)
+ 15  async def sql_error_handler(request: Request, exc: pyodbc.Error):
+ 16      number, message = parse_sql_error(exc)
+ 17      sqlstate = str(exc.args[0]) if exc.args else ""
+ 18      status = http_status(number, sqlstate, request.url.path)
+ 19      if status == 503:
+ 20          message = (
+ 21              "Не вдалося підключитися до SQL Server. Перевірте DB_SERVER, DB_NAME "
+ 22              "і драйвер ODBC. " + message
+ 23          )
+ 24      return JSONResponse(
+ 25          status_code=status,
+ 26          content={"detail": {"code": number, "message": message, "source": "sql_server"}},
+ 27      )
+
+
+Б.5 Функції видалення до рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/Yatsenko-1041/busdb-web/blob/main/busapp/app/main.py#L303-L367
+  1  @app.delete("/api/tickets/{ticket_id}", status_code=204)
+  2  def delete_ticket(ticket_id: int):
+  3      with get_cursor(commit=True) as cur:
+  4          cur.execute("DELETE FROM Ticket WHERE ticket_id = ?", ticket_id)
+  5          deleted = cur.rowcount
+  6      if not deleted:
+  7          raise HTTPException(status_code=404, detail="Квиток не знайдено.")
+  8
+  9
+ 10  @app.delete("/api/routes/{route_id}", status_code=204)
+ 11  def delete_route(route_id: int):
+ 12      """Видаляє маршрут без рейсів (з рейсами заборонить зовнішній ключ, помилка 547)."""
+ 13      with get_cursor(commit=True) as cur:
+ 14          cur.execute("DELETE FROM Route WHERE route_id = ?", route_id)
+ 15          deleted = cur.rowcount
+ 16      if not deleted:
+ 17          raise HTTPException(status_code=404, detail="Маршрут не знайдено.")
+
+
+Б.6 Функції видалення після рефакторинґу
+
+    GitHub репозиторій:
+https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Pract2/ark-pzpi-24-1-yatsenko-oleksandr-pract2/main_after.py#L315-L384
+  1  def delete_or_404(sql: str, row_id: int, not_found: str) -> None:
+  2      """Видаляє один рядок. Якщо його немає, повертає 404 з указаним текстом."""
+  3      with get_cursor(commit=True) as cur:
+  4          cur.execute(sql, row_id)
+  5          deleted = cur.rowcount
+  6      if not deleted:
+  7          raise HTTPException(status_code=404, detail=not_found)
+  8
+  9
+ 10  @app.delete("/api/tickets/{ticket_id}", status_code=204)
+ 11  def delete_ticket(ticket_id: int):
+ 12      delete_or_404(
+ 13          "DELETE FROM Ticket WHERE ticket_id = ?", ticket_id, "Квиток не знайдено."
+ 14      )
+ 15
+ 16
+ 17  @app.delete("/api/routes/{route_id}", status_code=204)
+ 18  def delete_route(route_id: int):
+ 19      """Видаляє маршрут без рейсів (з рейсами заборонить зовнішній ключ, помилка 547)."""
+ 20      delete_or_404(
+ 21          "DELETE FROM Route WHERE route_id = ?", route_id, "Маршрут не знайдено."
+ 22      )
