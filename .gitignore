@@ -1,0 +1,16 @@
+# Secrets
+.env
+*.crt
+*.key
+
+# Generated files
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.pio/
+build/
+
+# Demo recordings and personal notes
+*.mp4
+*.m4a
+
