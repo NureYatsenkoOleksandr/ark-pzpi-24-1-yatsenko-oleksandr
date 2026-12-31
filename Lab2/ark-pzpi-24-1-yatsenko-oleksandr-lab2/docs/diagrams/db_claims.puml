@@ -1,0 +1,83 @@
+@startuml
+!include style.iuml
+hide circle
+hide methods
+skinparam linetype ortho
+entity claims {
+  * id : integer <<PK>>
+  --
+  * shipment_id : integer <<FK>>
+  * author_id : integer <<FK>>
+  * status : varchar
+  * reason : text
+  * amount_claimed : numeric
+  amount_approved : numeric
+  assignee_id : integer <<FK>>
+  decision_note : text
+  * created_at : timestamptz
+  decided_at : timestamptz
+}
+entity claim_violations {
+  * claim_id : integer <<PK,FK>>
+  * violation_id : integer <<PK,FK>>
+}
+entity act_drafts {
+  * id : integer <<PK>>
+  --
+  * claim_id : integer <<FK>>
+  * status : varchar
+  * source : varchar
+  model : varchar
+  fallback_reason : varchar
+  * facts : jsonb
+  * body : text
+  * created_by_id : integer <<FK>>
+  * created_at : timestamptz
+  reviewed_by_id : integer <<FK>>
+  reviewed_at : timestamptz
+}
+entity violations {
+  * id : integer <<PK>>
+  --
+  * shipment_id : integer <<FK>>
+  responsible_carrier_id : integer <<FK>>
+  reviewed_by_id : integer <<FK>>
+}
+entity violation_daily {
+  * id : integer <<PK>>
+  --
+  * day : date
+  carrier_id : integer <<FK>>
+  * kind : varchar
+  * severity : varchar
+  * total : integer
+  * confirmed : integer
+  max_peak : float
+}
+entity route_archives {
+  * shipment_id : integer <<PK,FK>>
+  * archived_at : timestamptz
+  * sha256 : varchar
+  * passport : jsonb
+}
+entity system_settings {
+  * key : varchar <<PK>>
+  --
+  * value : double
+  * updated_by_id : integer <<FK>>
+  * updated_at : timestamptz
+}
+entity audit_log {
+  * id : bigint <<PK>>
+  --
+  * at : timestamptz
+  user_id : integer <<FK>>
+  * action : varchar
+  * entity : varchar
+  entity_id : integer
+  * details : jsonb
+}
+claims ||--o{ claim_violations
+violations ||--o{ claim_violations
+claims ||--o{ act_drafts
+@enduml

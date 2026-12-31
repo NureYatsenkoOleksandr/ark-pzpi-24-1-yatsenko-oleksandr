@@ -1,0 +1,27 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+# Style, naming, imports, likely bugs, complexity and simplification.
+select = ["E", "F", "W", "I", "N", "B", "UP", "SIM", "RET", "C90", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "ERA"]
+
+[tool.ruff.lint.per-file-ignores]
+# In routes every query parameter is a separate argument.
+"app/api/*" = ["PLR0913"]
+# Lines of the prompt are sent to the model as they are.
+"app/services/prompts.py" = ["E501"]
+# Fixtures are passed as arguments; the environment is prepared before the imports.
+"tests/*" = ["PLR0913"]
+"tests/conftest.py" = ["E402"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Query", "app.deps.require"]

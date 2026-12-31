@@ -1,0 +1,97 @@
+@startuml
+!include style.iuml
+hide circle
+hide methods
+skinparam linetype ortho
+entity shipments {
+  * id : integer <<PK>>
+  --
+  * sender_id : integer <<FK>>
+  recipient_id : integer <<FK>>
+  * origin_point_id : integer <<FK>>
+  * destination_point_id : integer <<FK>>
+  current_carrier_id : integer <<FK>>
+}
+entity devices {
+  * id : integer <<PK>>
+  --
+  * serial : varchar <<UQ>>
+  * key_hash : varchar
+  * is_active : boolean
+  firmware : varchar
+  battery_pct : integer
+  last_seen_at : timestamptz
+  * config_version : integer
+  * applied_config_version : integer
+  * shock_report_g : double
+  * temp_period_s : integer
+  * upload_period_s : integer
+  * low_battery_pct : integer
+}
+entity device_bindings {
+  * id : integer <<PK>>
+  --
+  * device_id : integer <<FK>>
+  * shipment_id : integer <<FK>>
+  * bound_at : timestamptz
+  unbound_at : timestamptz
+}
+entity telemetry_batches {
+  * id : bigint <<PK>>
+  --
+  * device_id : integer <<FK>>
+  * received_at : timestamptz
+  * accepted : integer
+  * duplicates : integer
+}
+entity sensor_events {
+  * id : bigint <<PK>>
+  --
+  * device_id : integer <<FK>>
+  shipment_id : integer <<FK>>
+  * log_id : bigint
+  * seq : bigint
+  * kind : varchar
+  * occurred_at : timestamptz
+  * time_estimated : boolean
+  peak_g : double
+  duration_ms : integer
+}
+entity temperature_readings {
+  * id : bigint <<PK>>
+  --
+  * device_id : integer <<FK>>
+  shipment_id : integer <<FK>>
+  * log_id : bigint
+  * seq : bigint
+  * measured_at : timestamptz
+  * time_estimated : boolean
+  * celsius : double
+}
+entity violations {
+  * id : integer <<PK>>
+  --
+  * shipment_id : integer <<FK>>
+  * kind : varchar
+  * severity : varchar
+  * status : varchar
+  * started_at : timestamptz
+  * ended_at : timestamptz
+  peak_value : double
+  limit_value : double
+  * event_count : integer
+  responsible_carrier_id : integer <<FK>>
+  * detected_at : timestamptz
+  reviewed_by_id : integer <<FK>>
+  reviewed_at : timestamptz
+  review_note : varchar
+}
+devices ||--o{ device_bindings
+shipments ||--o{ device_bindings
+devices ||--o{ telemetry_batches
+devices ||--o{ sensor_events
+shipments |o--o{ sensor_events
+devices ||--o{ temperature_readings
+shipments |o--o{ temperature_readings
+shipments ||--o{ violations
+@enduml

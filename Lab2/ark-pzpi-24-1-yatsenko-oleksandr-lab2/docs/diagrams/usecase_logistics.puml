@@ -1,0 +1,33 @@
+@startuml
+!include style.iuml
+left to right direction
+actor "Клієнт" as cust
+actor "Оператор\nперевізника" as oper
+actor "Диспетчер" as disp
+actor "Датчик\nESP32" as dev
+rectangle "Серверна частина ParcelPass: перевезення" {
+  usecase "Створити відправлення" as u1
+  usecase "Переглянути паспорт\nі маршрут" as u2
+  usecase "Розпочати передачу" as u4
+  usecase "Накласти або зняти пломбу" as u3
+  usecase "Прийняти посилку" as u5
+  usecase "Вручити за PIN" as u6
+  usecase "Звірити пломбу" as u5a
+  usecase "Прив'язати датчик\nдо посилки" as u7
+  usecase "Надіслати пакет подій" as u8
+  usecase "Виявити порушення" as u8a
+}
+cust --> u1
+cust --> u2
+cust --> u4
+oper --> u2
+oper --> u4
+oper --> u3
+oper --> u5
+oper --> u6
+disp --> u7
+dev --> u8
+u5 ..> u5a : <<include>>
+u6 ..> u5a : <<include>>
+u8 ..> u8a : <<include>>
+@enduml
