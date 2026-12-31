@@ -1,0 +1,7 @@
+{$SITE_ADDRESS} {
+	# Empty: chosen automatically; "tls internal": certificate from Caddy's own authority.
+	{$CADDY_TLS}
+	reverse_proxy {$UPSTREAM:api:8000} {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,10 @@
+.env
+**/.env
+.git
+docs
+server
+firmware/build
+firmware/.pio
+**/__pycache__
+*.crt
+*.key

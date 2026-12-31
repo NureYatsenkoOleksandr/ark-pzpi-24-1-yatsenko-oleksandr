@@ -1,0 +1,37 @@
+@startuml
+!include style.iuml
+skinparam componentStyle rectangle
+rectangle "Давачі" as sens {
+  component "MPU6050\n(I2C)" as mpu
+  component "DS18B20\n(1-Wire)" as ds
+  component "Геркон\n(GPIO)" as reed
+  component "Напруга батареї\n(ADC)" as bat
+}
+rectangle "Прошивка ESP32" as fw {
+  rectangle "Ядро без залежності від плати" as core {
+    component "Детектор ударів" as shock
+    component "Фільтр брязкоту" as lid
+    component "Монітор заряду" as mon
+    component "Tracker:\nрозклад, пакети,\nконфігурація" as tr
+    component "FlashQueue:\nкільцевий буфер" as q
+  }
+  component "LittleFS / NVS" as fs
+  component "Wi-Fi + HTTPS" as up
+  component "Сервіс BLE" as ble
+}
+component "Web API" as api
+component "Телефон" as phone
+mpu --> shock
+reed --> lid
+bat --> mon
+ds --> tr
+shock --> tr
+lid --> tr
+mon --> tr
+tr --> q
+q --> fs
+tr --> up
+up --> api
+ble --> tr
+phone --> ble
+@enduml

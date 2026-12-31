@@ -1,0 +1,19 @@
+@startuml
+!include style.iuml
+skinparam rectangleFontStyle normal
+rectangle "Sender / recipient" as cust
+rectangle "Carrier operator" as oper
+rectangle "Dispatcher" as disp
+rectangle "\n   **ParcelPass**   \n   digital parcel passport   \n" as sys
+rectangle "Parcel sensor\n(ESP32)" as dev
+rectangle "Claims specialist" as agent
+rectangle "Administrator" as adm
+rectangle "Language model\n(optional)" as llm
+cust --> sys : shipment data,\nclaims
+oper --> sys : seals, handoffs,\ndelivery
+disp --> sys : sensor assignment,\nviolation review
+sys <--> dev : events and readings /\nsettings
+sys <--> agent : evidence, draft acts /\ndecisions
+sys <--> adm : status, activity log /\nusers, settings
+sys -r-> llm : "confirmed events  "
+@enduml

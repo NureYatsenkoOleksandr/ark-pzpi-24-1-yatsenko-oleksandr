@@ -1,0 +1,299 @@
+﻿Міністерство освіти і науки України
+Харківський національний університет радіоелектроніки
+
+
+
+
+
+ЗВІТ
+з лабораторної роботи № 5
+з дисципліни «Аналіз та рефакторинг коду»
+на тему: «Розгортання та демонстрація програмної системи»
+
+
+
+
+Виконав	Перевірив
+ст. гр. ПЗПІ-24-1	асистент кафедри ПІ
+Яценко Олександр	Дашенков Д. С.
+     1 ІСТОРІЯ ЗМІН
+№ДатаВерсія звітуОпис змін та виправлень125.12.20261.0Створено всі розділи звіту     2 ЗАВДАННЯ
+     – Розгорнути серверну частину та IoT-клієнт, налаштувати середовище.
+     – Перевірити та налаштувати роботу розгорнутої системи.
+     – Продемонструвати функції, описані в розділі 2.2 Vision & Scope.
+     – Створити відеозапис тривалістю 7–9 хвилин із хронологічним описом.
+     – Створити звіт, експортувати його у PDF і текстовий файл UTF-8.
+     3 ОПИС ВИКОНАНОЇ РОБОТИ
+     3.1 Склад розгортання
+     Серверна частина розгортається за допомогою Docker Compose (рис. Б.1). Веб- і мобільний клієнти до обсягу проєкту не входять: функції сервера демонструються через Swagger UI за адресою /docs та сценарій tools/demo.py.
+Таблиця 3.1 – Контейнери
+СлужбаПризначенняdbPostgreSQL 16; дані зберігаються в окремому томіmigrateРазовий запуск міграцій до старту APIapiFastAPI, два процеси uvicorn; порт назовні не відкритоcaddyПриймає HTTPS і передає запити до api
+     3.2 Вибір технологій
+     – Docker Compose обрано замість Kubernetes: система працює на одному сервері, тож оркестрація кількох вузлів не потрібна.
+     – Caddy сам випускає сертифікати: для домену – публічні, для localhost та IP-адрес – від власного центру сертифікації [1].
+     – PostgreSQL забезпечує блокування рядків і часткові індекси, на яких тримається бізнес-логіка.
+     – HTTPS захищає ключ датчика та дані користувачів; звичайний HTTP прошивка не приймає.
+     3.3 Розгортання сервера
+     Паролі задаються у файлі .env, який не потрапляє до репозиторію. Команди запуску:
+cp .env.example .env          # заповнити DB_PASSWORD, JWT_SECRET, SITE_ADDRESS
+docker compose up -d --build
+docker compose exec api python -m app.seed demo
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+curl --cacert root.crt https://localhost/health
+docker compose run --rm demo    # наскрізна демонстрація з емулятором
+
+     Третя команда створює демонстраційних користувачів і один раз виводить їхні випадкові паролі. Запит /health має повернути {"status":"ok"}. Остання команда запитує пароль адміністратора та виконує сценарій tools/demo.py.
+     3.4 Розгортання IoT-клієнта
+     – У SITE_ADDRESS вказати ім'я сервера. У локальній мережі підійде, наприклад, 192-168-1-10.sslip.io разом із CADDY_TLS=tls internal: бібліотека TLS на ESP32 не звіряє IP-адреси в сертифікаті.
+     – Записати кореневий сертифікат у прошивку: python tools/embed_ca.py ../root.crt.
+     – Зібрати й завантажити прошивку: pio run -e esp32dev -t upload.
+     – Зареєструвати пристрій запитом POST /devices та зберегти виданий ключ.
+     – Через застосунок для BLE (наприклад, nRF Connect) записати параметри та команду apply.
+     3.5 Налаштування компонентів
+Таблиця 3.2 – Основні параметри
+КомпонентПараметрЗначенняСерверJWT_SECRET, DB_PASSWORDВипадкові, задаються в .envСерверLLM_BASE_URL, LLM_MODELПорожні: акт складає шаблонСистемаtemp_grace_s600 с; для демонстрації 10 сДатчикshock_report_g70 % межі посилкиДатчикtemp_period_s, upload_period_s300 с і 900 с; для демонстрації 10 с і 30 с
+     3.6 Тестування функціональності
+     Наскрізну перевірку виконано сценарієм tools/demo.py: він проходить усі кроки розділу 2.2 Vision & Scope з емулятором датчика. Сервер було запущено через uvicorn із TLS та PostgreSQL 16 без контейнерів. Тривалість роботи емулятора – 90 с, зв'язок був відсутній із 27-ї до 54-ї секунди.
+Таблиця 3.3 – Результати наскрізної перевірки
+КрокРезультатПриймання даних датчика4 пакети, 14 записів, дублікатів немаєУдари 8 g і 14 g за межі 5 gОдне критичне порушення, відповідає АльфаПерегрів до 12 °C за межі 8 °CЗначне порушення, відповідає АльфаВідкривання за чинної пломбиКритичне порушення, відповідає АльфаПошкоджена пломба під час врученняКритичне порушення, відповідає БетаПретензія на 4000 грнЗадоволено на 4000 грн, акт складено за шаблономЖурнал передач7 записів, ланцюг хешів цілийАгрегатиАльфа – 3 порушення, Бета – 1
+     Удар 14 g та відкривання сталися до передачі посилки перевізнику Бета, але дані про них сервер отримав після відновлення зв'язку. Відповідального визначено правильно, бо враховується час події, а не час надходження.
+     Автоматичні тести: 44 для сервера та 997 перевірок ядра прошивки, усі успішні. Окремо перевірено Caddy 2.8 із двома процесами API: сценарій через нього також пройшов успішно. Файл docker-compose.yml пройшов перевірку синтаксису. 
+     Систему також розгорнуто в контейнерах на комп'ютері з Windows через Docker Desktop. Служби db, api і caddy запустилися, служба migrate створила таблиці й завершилася з кодом 0. Сторінка /docs відкривається за адресою https://localhost. Запит POST /auth/login повернув токен для правильного пароля та код 401 для хибного.
+     IoT-клієнт розгорнуто в симуляторі Wokwi на віртуальній платі ESP32: датчик підключився до сервера через HTTPS, а сервер отримав події та створив порушення. На фізичній платі прошивку не випробовували.
+     3.7 Стабільність і надійність
+     – Без зв'язку датчик зберігає дані та надсилає їх пізніше, повторні пакети не створюють дублікатів.
+     – Після збою контейнер перезапускається, дані залишаються в томі.
+     – Недоступність мовної моделі не зупиняє роботу з претензіями.
+     – Стан перевіряється за адресою /health та в моніторингу адміністратора.
+     – Резервне копіювання: docker compose exec -T db pg_dump -U parcelpass -Fc parcelpass > parcelpass.dump.
+     Навантажувальне тестування не проводилося, тому висновків щодо граничної кількості датчиків немає.
+     4 ВИСНОВКИ
+     У результаті виконання лабораторної роботи підготовлено розгортання серверної частини в Docker Compose та описано налаштування IoT-клієнта.
+     Наскрізна перевірка з емулятором підтвердила всі функції розділу 2.2 Vision & Scope: від створення посилки до рішення щодо претензії.
+     Отримано навички налаштування HTTPS, міграцій та перевірки розподіленої системи.
+     Систему запущено в контейнерах на комп'ютері з Windows: вхід і доступ до API через HTTPS працюють.
+     IoT-клієнт перевірено в симуляторі Wokwi; на фізичній платі випробувань не проводили.
+     5 ВИКОРИСТАНІ ДЖЕРЕЛА
+     1. Automatic HTTPS. Caddy Documentation. URL: https://caddyserver.com/docs/automatic-https (дата звернення: 25.12.2026).
+ДОДАТОК А
+Відеозапис
+     Відеозапис презентації результатів лабораторної роботи: https://youtu.be/MHWd7fV5maI
+     Хронологічний опис відеозапису:
+     00:00 – Вступ
+     00:11 – Налаштування та запуск сервера
+     00:57 – Перевірка розгорнутої системи
+     01:59 – Бізнес-логіка: пломба та передача
+     02:30 – Бізнес-логіка: виявлення порушень
+     03:07 – Вручення, претензія та акт
+     04:08 – Адміністрування серверної частини
+     05:20 – IoT-клієнт у симуляторі
+     06:06 – IoT-клієнт: налаштування та робота без зв’язку
+     07:10 – Результати та висновки
+ДОДАТОК Б
+Графічні матеріали
+
+Рисунок Б.1 – UML-діаграма розгортання
+
+Рисунок Б.2 – Схема взаємодії компонентів
+
+Рисунок Б.3 – ER-діаграма даних
+ДОДАТОК В
+Програмний код
+     В.1 Склад служб Docker Compose
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab5/ark-pzpi-24-1-yatsenko-oleksandr-lab5/docker-compose.yml
+  1 services:
+  2   db:
+  3     image: postgres:16-alpine
+  4     environment:
+  5       POSTGRES_USER: parcelpass
+  6       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+  7       POSTGRES_DB: parcelpass
+  8     volumes: [db:/var/lib/postgresql/data]
+  9     healthcheck:
+ 10       test: ["CMD-SHELL", "pg_isready -U parcelpass"]
+ 11       interval: 5s
+ 12       retries: 20
+ 13     restart: unless-stopped
+ 14 
+ 15   migrate:
+ 16     build: ./server
+ 17     command: alembic upgrade head
+ 18     environment: &api_env
+ 19       DATABASE_URL: postgresql+psycopg://parcelpass:${DB_PASSWORD}@db:5432/parcelpass
+ 20       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+ 21       LLM_BASE_URL: ${LLM_BASE_URL:-}
+ 22       LLM_API_KEY: ${LLM_API_KEY:-}
+ 23       LLM_MODEL: ${LLM_MODEL:-}
+ 24     depends_on:
+ 25       db: {condition: service_healthy}
+ 26 
+ 27   api:
+ 28     build: ./server
+ 29     environment: *api_env
+ 30     depends_on:
+ 31       migrate: {condition: service_completed_successfully}
+ 32     healthcheck:
+ 33       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+ 34       interval: 15s
+ 35     restart: unless-stopped
+ 36 
+ 37   # Terminates TLS. Caddy issues its own certificate for localhost and a public one for a domain.
+ 38   caddy:
+ 39     image: caddy:2-alpine
+ 40     environment:
+ 41       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+ 42       CADDY_TLS: ${CADDY_TLS:-}
+ 43     ports: ["80:80", "443:443"]
+ 44     volumes:
+ 45       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+ 46       - caddy:/data
+ 47     depends_on: [api]
+ 48     restart: unless-stopped
+ 49 
+ 50   # End-to-end demo: docker compose run --rm demo
+ 51   # Shares the network of Caddy, so https://localhost and its certificate work as on the host.
+ 52   demo:
+ 53     build: {context: ., dockerfile: tools/Dockerfile}
+ 54     profiles: [demo]
+ 55     command: ["https://localhost", "admin@example.com", "--sim", "/usr/local/bin/sim", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+ 56     network_mode: "service:caddy"
+ 57     volumes: ["caddy:/caddy:ro"]
+ 58     depends_on: [caddy]
+ 59 
+ 60   # Step-by-step demo of the business logic: docker compose run --rm --build lab3
+ 61   lab3:
+ 62     build: {context: ., dockerfile: tools/Dockerfile}
+ 63     profiles: [demo]
+ 64     entrypoint: ["python", "/lab3.py"]
+ 65     command: ["https://localhost", "admin@example.com", "--sim", "/usr/local/bin/sim", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+ 66     network_mode: "service:caddy"
+ 67     volumes: ["caddy:/caddy:ro"]
+ 68     depends_on: [caddy]
+ 69 
+ 70   # Step-by-step demo of the IoT client: docker compose run --rm --build lab4
+ 71   lab4:
+ 72     build: {context: ., dockerfile: tools/Dockerfile}
+ 73     profiles: [demo]
+ 74     entrypoint: ["python", "/lab4.py"]
+ 75     command: ["https://localhost", "admin@example.com", "--bin", "/usr/local/bin", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+ 76     network_mode: "service:caddy"
+ 77     volumes: ["caddy:/caddy:ro"]
+ 78     depends_on: [caddy]
+ 79 
+ 80   # Gives the server a temporary public address, so that the simulator on wokwi.com can reach it.
+ 81   tunnel:
+ 82     image: cloudflare/cloudflared:latest
+ 83     profiles: [wokwi]
+ 84     command: tunnel --no-autoupdate --url http://api:8000
+ 85     depends_on: [api]
+ 86 
+ 87   # Prepares a device for the simulator and shows its data: docker compose run --rm --build wokwi
+ 88   wokwi:
+ 89     build: {context: ., dockerfile: tools/Dockerfile}
+ 90     profiles: [wokwi]
+ 91     entrypoint: ["python", "/wokwi.py"]
+ 92     command: ["https://localhost", "admin@example.com", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+ 93     network_mode: "service:caddy"
+ 94     volumes: ["caddy:/caddy:ro"]
+ 95     depends_on: [caddy]
+ 96 
+ 97 volumes:
+ 98   db:
+ 99   caddy:
+     В.2 Бізнес-логіка: рішення щодо претензії
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab5/ark-pzpi-24-1-yatsenko-oleksandr-lab5/server/app/services/claims.py
+  1 def recommended_amount(claim: Claim, config: dict[str, float]) -> Decimal:
+  2     """Return a share of the declared value for the worst confirmed violation.
+  3 
+  4     The amount never exceeds the amount claimed.
+  5     """
+  6     confirmed = _confirmed_violations(claim)
+  7     if not confirmed:
+  8         return Decimal("0.00")
+  9     worst = max((violation.severity for violation in confirmed), key=lambda s: s.rank)
+ 10     share = Decimal(str(config[f"comp_{worst.value}"]))
+ 11     amount = min(claim.shipment.declared_value * share, claim.amount_claimed)
+ 12     return amount.quantize(CENT, ROUND_HALF_UP)
+ 13 
+ 14 def approve(db: Session, user: User, claim_id: int, amount: Decimal | None, note: str) -> Claim:
+ 15     claim = _lock_for_decision(db, user, claim_id)
+ 16     if not _confirmed_violations(claim):
+ 17         raise conflict("no_evidence", "Для задоволення потрібне хоча б одне підтверджене порушення")
+ 18     if amount is None or not 0 < amount <= claim.amount_claimed:
+ 19         raise invalid("bad_amount", "Сума має бути додатною та не більшою за заявлену")
+ 20     claim.amount_approved = amount
+ 21     _close(claim, ClaimStatus.approved, note)
+ 22     audit(db, user, "claim.approve", "claim", claim_id, amount=str(amount))
+ 23     return claim
+ 24 
+ 25 def _lock_for_decision(db: Session, user: User, claim_id: int) -> Claim:
+ 26     claim = _lock_claim(db, claim_id)
+ 27     if claim.status is not ClaimStatus.under_review:
+ 28         raise conflict("bad_status", "Рішення ухвалюють лише щодо претензії в роботі")
+ 29     if claim.author_id == user.id:
+ 30         raise forbidden("Автор претензії не може ухвалювати щодо неї рішення")
+ 31     return claim
+     В.3 Адміністрування: зміна параметра
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab5/ark-pzpi-24-1-yatsenko-oleksandr-lab5/server/app/services/settings.py
+  1 def update(db: Session, user: User, key: str, value: float) -> None:
+  2     spec = SPECS.get(key)
+  3     if not spec:
+  4         raise not_found("Параметр")
+  5     if not spec.low <= value <= spec.high:
+  6         raise invalid("out_of_range", f"{key}: допустимо від {spec.low} до {spec.high}")
+  7     current = get_all(db)
+  8     _check_order(current | {key: value})
+  9 
+ 10     db.merge(SystemSetting(key=key, value=value, updated_by_id=user.id, updated_at=utcnow()))
+ 11     audit(db, user, "setting.update", "setting", None, key=key, old=current[key], new=value)
+ 12     db.flush()
+ 13 
+ 14 def _check_order(values: dict[str, float]) -> None:
+ 15     for lower, upper in ORDERED_PAIRS:
+ 16         if values[lower] > values[upper]:
+ 17             raise invalid("inconsistent", f"{lower} не може перевищувати {upper}")
+     В.4 IoT-клієнт: обробка відповіді сервера
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab5/ark-pzpi-24-1-yatsenko-oleksandr-lab5/firmware/lib/core/src/tracker.cpp
+  1 bool Tracker::onUploadOk(const Batch& batch, const std::string& response, const Now& now, uint32_t& serverTime) {
+  2     if (batch.lastEventSeq) storageOk_ = events_.ack(batch.lastEventSeq);
+  3     if (batch.lastReadingSeq) storageOk_ = readings_.ack(batch.lastReadingSeq) && storageOk_;
+  4     failures_ = 0;
+  5     uploaded_ = true;
+  6     lastUploadS_ = now.uptimeS;
+  7 
+  8     double v = 0;
+  9     serverTime = jsonNumber(response, "server_time", v) && v > 0 ? static_cast<uint32_t>(v) : 0;
+ 10     double version, shock, temp, upload, low;
+ 11     if (!jsonNumber(response, "version", version) || !jsonNumber(response, "shock_report_g", shock) ||
+ 12         !jsonNumber(response, "temp_period_s", temp) || !jsonNumber(response, "upload_period_s", upload) ||
+ 13         !jsonNumber(response, "low_battery_pct", low))
+ 14         return false;
+ 15     if (version < 1 || version > 4294967295.0 || temp < 0 || temp > 1e6 || upload < 0 || upload > 1e6 || low < 0 ||
+ 16         low > 100)
+ 17         return false;
+ 18     DeviceConfig next;
+ 19     next.version = static_cast<uint32_t>(version);
+ 20     next.shockReportG = static_cast<float>(shock);
+ 21     next.tempPeriodS = static_cast<uint32_t>(temp);
+ 22     next.uploadPeriodS = static_cast<uint32_t>(upload);
+ 23     next.lowBatteryPct = static_cast<uint8_t>(low);
+ 24     if (!next.valid() || next == config_) return false;
+ 25     config_ = next;
+ 26     shock_.setThreshold(config_.shockReportG);
+ 27     return true;
+ 28 }
+ 29 
+ 30 void Tracker::onUploadFailed(const Now& now, uint32_t random) {
+ 31     // Exponential pause of 10-640 s with a random part, so that devices do not retry together.
+ 32     const uint32_t delay = 10u << (failures_ < 6 ? failures_ : 6);
+ 33     if (failures_ < 255) ++failures_;
+ 34     retryAtS_ = now.uptimeS + delay + random % (delay / 2);
+ 35 }
+2
+
+
+
+
+
+Харків 2026
+

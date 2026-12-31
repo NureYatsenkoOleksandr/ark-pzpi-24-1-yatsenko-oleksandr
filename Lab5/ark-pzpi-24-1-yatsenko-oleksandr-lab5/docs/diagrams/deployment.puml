@@ -1,0 +1,29 @@
+@startuml
+!include style.iuml
+left to right direction
+node "Комп'ютер або хмарний сервер" {
+  node "Docker Compose" {
+    component "caddy\nпорти 80, 443" as caddy
+    component "api\nuvicorn, порт 8000" as api
+    component "migrate\n(разовий запуск)" as mig
+    database "db\nPostgreSQL 16" as db
+  }
+  file "том db" as v1
+  file "том caddy\n(сертифікати)" as v2
+}
+node "Коробка посилки" {
+  component "ESP32\nпрошивка ParcelPass" as esp
+}
+node "Робоче місце" {
+  component "Swagger UI або\nвласний клієнт" as cl
+}
+component "Мовна модель\n(необов'язково)" as llm
+esp --> caddy : HTTPS / Wi-Fi
+cl --> caddy : HTTPS
+caddy --> api : HTTP
+api --> db : SQL
+mig --> db : Alembic
+api --> llm : HTTP(S)
+db .. v1
+caddy .. v2
+@enduml

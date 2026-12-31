@@ -1,0 +1,99 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: parcelpass
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: parcelpass
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parcelpass"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    build: ./server
+    command: alembic upgrade head
+    environment: &api_env
+      DATABASE_URL: postgresql+psycopg://parcelpass:${DB_PASSWORD}@db:5432/parcelpass
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    build: ./server
+    environment: *api_env
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+    restart: unless-stopped
+
+  # Terminates TLS. Caddy issues its own certificate for localhost and a public one for a domain.
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      CADDY_TLS: ${CADDY_TLS:-}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [api]
+    restart: unless-stopped
+
+  # End-to-end demo: docker compose run --rm demo
+  # Shares the network of Caddy, so https://localhost and its certificate work as on the host.
+  demo:
+    build: {context: ., dockerfile: tools/Dockerfile}
+    profiles: [demo]
+    command: ["https://localhost", "admin@example.com", "--sim", "/usr/local/bin/sim", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+    network_mode: "service:caddy"
+    volumes: ["caddy:/caddy:ro"]
+    depends_on: [caddy]
+
+  # Step-by-step demo of the business logic: docker compose run --rm --build lab3
+  lab3:
+    build: {context: ., dockerfile: tools/Dockerfile}
+    profiles: [demo]
+    entrypoint: ["python", "/lab3.py"]
+    command: ["https://localhost", "admin@example.com", "--sim", "/usr/local/bin/sim", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+    network_mode: "service:caddy"
+    volumes: ["caddy:/caddy:ro"]
+    depends_on: [caddy]
+
+  # Step-by-step demo of the IoT client: docker compose run --rm --build lab4
+  lab4:
+    build: {context: ., dockerfile: tools/Dockerfile}
+    profiles: [demo]
+    entrypoint: ["python", "/lab4.py"]
+    command: ["https://localhost", "admin@example.com", "--bin", "/usr/local/bin", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+    network_mode: "service:caddy"
+    volumes: ["caddy:/caddy:ro"]
+    depends_on: [caddy]
+
+  # Gives the server a temporary public address, so that the simulator on wokwi.com can reach it.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [wokwi]
+    command: tunnel --no-autoupdate --url http://api:8000
+    depends_on: [api]
+
+  # Prepares a device for the simulator and shows its data: docker compose run --rm --build wokwi
+  wokwi:
+    build: {context: ., dockerfile: tools/Dockerfile}
+    profiles: [wokwi]
+    entrypoint: ["python", "/wokwi.py"]
+    command: ["https://localhost", "admin@example.com", "--ca", "/caddy/caddy/pki/authorities/local/root.crt"]
+    network_mode: "service:caddy"
+    volumes: ["caddy:/caddy:ro"]
+    depends_on: [caddy]
+
+volumes:
+  db:
+  caddy:

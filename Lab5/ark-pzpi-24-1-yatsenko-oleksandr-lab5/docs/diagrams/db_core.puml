@@ -1,0 +1,117 @@
+@startuml
+!include style.iuml
+hide circle
+hide methods
+skinparam linetype ortho
+entity users {
+  * id : integer <<PK>>
+  --
+  * email : varchar <<UQ>>
+  * password_hash : varchar
+  * full_name : varchar
+  * role : varchar
+  carrier_id : integer <<FK>>
+  * is_active : boolean
+  * failed_logins : integer
+  locked_until : timestamptz
+  * created_at : timestamptz
+}
+entity carriers {
+  * id : integer <<PK>>
+  --
+  * code : varchar <<UQ>>
+  * name : varchar
+  * is_active : boolean
+}
+entity handoff_points {
+  * id : integer <<PK>>
+  --
+  * code : varchar <<UQ>>
+  * name : varchar
+  * kind : varchar
+  * address : varchar
+  * lat : double
+  * lon : double
+  * is_active : boolean
+}
+entity shipments {
+  * id : integer <<PK>>
+  --
+  * tracking_code : varchar <<UQ>>
+  * sender_id : integer <<FK>>
+  recipient_id : integer <<FK>>
+  * recipient_name : varchar
+  * recipient_phone : varchar
+  * origin_point_id : integer <<FK>>
+  * destination_point_id : integer <<FK>>
+  * description : varchar
+  * weight_g : integer
+  * declared_value : numeric
+  * shock_limit_g : double
+  * temp_min_c : double
+  * temp_max_c : double
+  * status : varchar
+  current_carrier_id : integer <<FK>>
+  * delivery_pin_hash : varchar
+  * pin_attempts : integer
+  * created_at : timestamptz
+  delivered_at : timestamptz
+  archived_at : timestamptz
+}
+entity seals {
+  * id : integer <<PK>>
+  --
+  * shipment_id : integer <<FK>>
+  * code : varchar <<UQ>>
+  * status : varchar
+  * applied_by_id : integer <<FK>>
+  * applied_at : timestamptz
+  removed_by_id : integer <<FK>>
+  removed_at : timestamptz
+  removal_basis : varchar
+}
+entity handoffs {
+  * id : integer <<PK>>
+  --
+  * shipment_id : integer <<FK>>
+  * kind : varchar
+  * status : varchar
+  from_carrier_id : integer <<FK>>
+  to_carrier_id : integer <<FK>>
+  * point_id : integer <<FK>>
+  * initiated_by_id : integer <<FK>>
+  * initiated_at : timestamptz
+  resolved_by_id : integer <<FK>>
+  resolved_at : timestamptz
+  seal_code_observed : varchar
+  seal_intact : boolean
+  note : varchar
+}
+entity journal_entries {
+  * id : integer <<PK>>
+  --
+  * shipment_id : integer <<FK>>
+  * seq : integer
+  * action : varchar
+  * actor_id : integer <<FK>>
+  * payload : jsonb
+  * created_at : timestamptz
+  * prev_hash : varchar
+  * hash : varchar
+}
+carriers |o--o{ users
+users ||--o{ shipments
+users |o--o{ shipments
+handoff_points ||--o{ shipments
+carriers |o--o{ shipments
+shipments ||--o{ seals
+users ||--o{ seals
+users |o--o{ seals
+shipments ||--o{ handoffs
+carriers |o--o{ handoffs
+handoff_points ||--o{ handoffs
+users ||--o{ handoffs
+users |o--o{ handoffs
+shipments ||--o{ journal_entries
+users ||--o{ journal_entries
+@enduml
