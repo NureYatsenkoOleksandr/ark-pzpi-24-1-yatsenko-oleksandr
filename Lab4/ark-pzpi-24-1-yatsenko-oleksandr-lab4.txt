@@ -1,0 +1,261 @@
+﻿Міністерство освіти і науки України
+Харківський національний університет радіоелектроніки
+
+
+
+
+
+ЗВІТ
+з лабораторної роботи № 4
+з дисципліни «Аналіз та рефакторинг коду»
+на тему: «Створення IoT клієнта»
+
+
+
+
+Виконав	Перевірив
+ст. гр. ПЗПІ-24-1	асистент кафедри ПІ
+Яценко Олександр	Дашенков Д. С.
+     1 ІСТОРІЯ ЗМІН
+№ДатаВерсія звітуОпис змін та виправлень119.12.20261.0Створено всі розділи звіту     2 ЗАВДАННЯ
+     – Розробити будову програмного забезпечення IoT-клієнта.
+     – Створити UML-діаграми прецедентів і діяльності.
+     – Розробити бізнес-логіку та функції налаштування IoT-клієнта.
+     – Створити програмну реалізацію та перевірити її роботу.
+     – Завантажити код у GitHub-репозиторій.
+     3 ОПИС ВИКОНАНОЇ РОБОТИ
+     3.1 Апаратна частина
+     Датчик закріплюється в коробці. Підключення показано на рисунку Б.1.
+Таблиця 3.1 – Компоненти датчика
+КомпонентПризначенняПідключенняESP32 DevKitОбробка, Wi-Fi, BLE–MPU6050Прискорення до ±16 g, 500 вимірів за секундуI2C: GPIO21, GPIO22DS18B20Температура1-Wire: GPIO4, резистор 4,7 кОмГеркон і магнітВідкривання кришкиGPIO27Li-ion елементЖивлення; напруга вимірюється через дільник 1:2GPIO34
+     3.2 Будова програмного забезпечення
+     Прошивка складається з двох частин (рис. Б.2). Ядро містить усю логіку й не використовує бібліотек Arduino, тому збирається і перевіряється на комп'ютері. Апаратна частина зчитує датчики, працює з пам'яттю, мережею та BLE.
+     Вимірювання виконує головний цикл, а передавання даних – окрема задача FreeRTOS. Завдяки цьому удари фіксуються і під час обміну із сервером.
+     3.3 Бізнес-логіка
+     – Удар визначається за модулем прискорення, тому положення коробки не має значення. Удар завершується, коли сигнал 20 мс тримається нижче 60 % порога: брязкіт не дробить його на кілька подій.
+     – Геркон фільтрується затримкою 50 мс. Стан кришки зберігається, тому відкривання вимкненого датчика буде зафіксовано після запуску.
+     – Події надсилаються одразу, температура – за розкладом. Після невдачі пауза зростає від 10 до 640 с.
+     – Кожен запис має час. Якщо годинник ще не синхронізовано, час відновлюється за тривалістю роботи. Записи з попереднього запуску без часу сервер позначає як оцінені.
+     3.4 Локальний буфер
+     Буфер є кільцевою чергою у флеш-пам'яті: 1024 події та 4096 вимірів температури. За виміру щоп'ять хвилин місця вистачає приблизно на 14 діб без зв'язку. Події й температура мають окремі черги, щоб виміри не витісняли докази.
+     Запис видаляється лише після відповіді 200. Кожен запис і заголовок захищено контрольною сумою CRC-16, а заголовок зберігається у двох копіях, тому вимкнення живлення під час запису не пошкоджує чергу.
+     3.5 Енергоспоживання та контроль заряду
+     Акселерометр накопичує виміри у власному буфері FIFO, який вміщує 340 мс даних. ESP32 спить до 200 мс у режимі легкого сну й прокидається за таймером або зміною стану геркона [1]. Wi-Fi вмикається лише для передавання.
+     Заряд оцінюється за напругою. На рівні 20 % створюється подія “низький заряд”, а від 10 % температура вимірюється вдвічі рідше, планове передавання – вчетверо рідше. Події ударів і відкривання надсилаються без змін.
+     3.6 Налаштування
+     Перші 3 хвилини після ввімкнення датчик доступний через BLE; кнопка BOOT відкриває це вікно знову. Ненастроєний датчик доступний постійно. Доступ надається після сполучення за шестизначним PIN, який створюється випадково й виводиться в послідовний порт.
+Таблиця 3.2 – Сервіс BLE
+ХарактеристикаДіяВмістСтанЧитання, сповіщенняЗаряд, кришка, буфер, помилки (JSON)ПараметрЗаписwifi_ssid, wifi_pass, api_url, serial, device_key у вигляді «ключ=значення»КомандаЗаписapply, upload, reboot, factory_resetРезультатЧитанняok або error
+     Поріг удару, періоди вимірювання й передавання та межу заряду змінює диспетчер на сервері. Нова конфігурація надходить у відповіді на черговий пакет, перевіряється та зберігається. Повернення до початкових налаштувань не стирає буфера подій, бо це докази.
+     З'єднання з сервером захищене: адреса приймається лише з https, сертифікат перевіряється за вбудованим кореневим сертифікатом.
+     3.7 Перевірка роботи
+Таблиця 3.3 – Результати перевірки
+ПеревіркаРезультатТести ядра на комп'ютері з контролем пам'яті (AddressSanitizer)997 перевірок, помилок немаєЗбірка прошивки компілятором ESP32 (GCC 8.4, Arduino core 2.0.17)Успішно; код і дані займають близько 2,0 МБ із 3 МБОбмін емулятора із сервером через HTTPSПрийнято 14 записів із 14Відсутність зв'язку на 30 % часуПодії з буфера надійшли після відновленняРобота на справжній платі та BLEНа фізичній платі не перевірялося
+     Емулятор використовує те саме ядро, що й прошивка, але отримує синтетичні сигнали. Він не перевіряє драйверів датчиків, Wi-Fi, BLE та споживання струму, тому потрібне випробування на платі.
+     Повну прошивку запущено в симуляторі Wokwi на віртуальній платі ESP32. Перевірено відкривання кришки, удари, передавання через HTTPS, повтор після невдачі та збереження даних після перезапуску. У цій збірці налаштування передаються через послідовний порт замість BLE, виміри MPU6050 читаються з регістрів замість FIFO, а сертифікат сервера не перевіряється.
+     Під час запуску в симуляторі виявлено й виправлено дві помилки: перше форматування буфера записувало кожну комірку, навіть порожню, а встановлення TLS-з'єднання на ядрі 0 спричиняло перезапуск за сторожовим таймером. Тепер порожні комірки пропускаються, а передавання виконується на ядрі 1.
+     Обмеження: MPU6050 вимірює до ±16 g на вісь, тому сильніші удари записуються із заниженим значенням. Факт і час удару при цьому не втрачаються.
+     4 ВИСНОВКИ
+     У результаті виконання лабораторної роботи створено прошивку ESP32 мовою C++, яка реєструє удари, відкривання й температуру, зберігає дані у флеш-буфері та передає їх через HTTPS.
+     Реалізовано налаштування через BLE та віддалену конфігурацію із сервера.
+     Отримано навички поділу прошивки на апаратну частину та ядро, яке тестується без плати.
+     Прошивку перевірено в симуляторі Wokwi, а її ядро – автоматичними тестами та на віртуальному датчику. На фізичній платі випробувань не проводили.
+     5 ВИКОРИСТАНІ ДЖЕРЕЛА
+     1. Sleep Modes. ESP-IDF Programming Guide: ESP32. Release v4.4. URL: https://docs.espressif.com/projects/esp-idf/en/release-v4.4/esp32/api-reference/system/sleep_modes.html (дата звернення: 19.12.2026).
+ДОДАТОК А
+Відеозапис
+     Відеозапис презентації результатів лабораторної роботи: https://youtu.be/5HDRA0Cl_W0
+     Хронологічний опис відеозапису:
+     00:00 – Вступ, схема датчика в симуляторі Wokwi
+     00:33 – Відкривання кришки
+     00:58 – Реєстрація ударів
+     01:50  –  Віртуальний датчик
+     02:06  –  Тести ядра прошивки
+     02:17  –  Реєстрація та налаштування датчика
+     02:53  –  Реєстрація подій
+     03:15  –  Робота без зв’язку
+     03:57  –  Віддалене налаштування та заряд
+     04:24  –  Дані на сервері та висновки
+ДОДАТОК Б
+Графічні матеріали
+
+Рисунок Б.1  –  Схема підключення датчика
+
+Рисунок Б.2  –  Будова програмного забезпечення IoT-клієнта
+
+Рисунок Б.3  –  UML-діаграма прецедентів IoT-клієнта
+
+Рисунок Б.4  –  UML-діаграма діяльності: основний цикл
+
+Рисунок Б.5  –  UML-діаграма діяльності: передавання даних
+ДОДАТОК В
+Програмний код
+     В.1 Детектор ударів і фільтр геркона
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab4/ark-pzpi-24-1-yatsenko-oleksandr-lab4/firmware/lib/core/src/sensors.cpp
+  1 bool ShockDetector::feed(float ax, float ay, float az, Shock& out) {
+  2     const float g = std::sqrt(ax * ax + ay * ay + az * az);
+  3     if (!active_) {
+  4         if (g < threshold_) return false;
+  5         active_ = true;
+  6         peak_ = g;
+  7         elapsedMs_ = quietMs_ = 0;
+  8         return false;
+  9     }
+ 10     elapsedMs_ += msPerSample_;
+ 11     if (g > peak_) peak_ = g;
+ 12     quietMs_ = g >= threshold_ * kReleaseRatio ? 0 : quietMs_ + msPerSample_;
+ 13     if (quietMs_ < kQuietMs && elapsedMs_ < kMaxMs) return false;
+ 14     active_ = false;
+ 15     out.peakG = peak_;
+ 16     out.durationMs = static_cast<uint16_t>(elapsedMs_ - quietMs_ + msPerSample_);
+ 17     return true;
+ 18 }
+ 19 
+ 20 bool LidDebouncer::feed(bool open, uint32_t nowMs) {
+ 21     if (open != last_) {
+ 22         last_ = open;
+ 23         changedAt_ = nowMs;
+ 24     }
+ 25     if (last_ == stable_ || nowMs - changedAt_ < holdMs_) return false;
+ 26     stable_ = last_;
+ 27     return true;
+ 28 }
+     В.2 Відновлення, запис і підтвердження буфера
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab4/ark-pzpi-24-1-yatsenko-oleksandr-lab4/firmware/lib/core/src/flash_queue.cpp
+  1 bool FlashQueue::open(bool& formatted) {
+  2     bool found = false;
+  3     for (uint32_t i = 0; i < 2; ++i) {
+  4         Header h;
+  5         if (!storage_.read(i * sizeof(Header), &h, sizeof(h))) continue;
+  6         if (h.generation == 0 || h.crc != crc16(&h, offsetof(Header, crc))) continue;
+  7         if (!found || h.generation > header_.generation) header_ = h;
+  8         found = true;
+  9     }
+ 10     formatted = !found;
+ 11     if (!found) {
+ 12         header_ = Header();
+ 13         tail_ = 0;
+ 14         const Record empty = {};
+ 15         for (uint32_t i = 0; i < capacity_; ++i) {
+ 16             // Slots that are already empty are skipped: writing to flash is slow.
+ 17             Record r;
+ 18             if (storage_.read(slotOffset(i + 1), &r, sizeof(r)) && r.seq == 0) continue;
+ 19             if (!storage_.write(slotOffset(i + 1), &empty, sizeof(empty))) return false;
+ 20         }
+ 21         return saveHeader();
+ 22     }
+ 23     tail_ = header_.acked;
+ 24     for (uint32_t i = 0; i < capacity_; ++i) {
+ 25         Record r;
+ 26         const uint32_t offset = 2 * sizeof(Header) + i * sizeof(Record);
+ 27         if (!storage_.read(offset, &r, sizeof(r)) || r.seq == 0 || (r.seq - 1) % capacity_ != i) continue;
+ 28         if (r.crc == crc16(&r, offsetof(Record, crc)) && r.seq > tail_) tail_ = r.seq;
+ 29     }
+ 30     return true;
+ 31 }
+ 32 
+ 33 bool FlashQueue::push(Record& record) {
+ 34     const bool full = size() == capacity_;
+ 35     record.seq = tail_ + 1;
+ 36     record.crc = crc16(&record, offsetof(Record, crc));
+ 37     if (!storage_.write(slotOffset(record.seq), &record, sizeof(record))) return false;
+ 38     ++tail_;
+ 39     if (full) ++dropped_;
+ 40     return true;
+ 41 }
+ 42 
+ 43 bool FlashQueue::ack(uint32_t uptoSeq) {
+ 44     if (uptoSeq > tail_ || uptoSeq <= header_.acked) return uptoSeq == header_.acked;
+ 45     header_.acked = uptoSeq;
+ 46     return saveHeader();
+ 47 }
+     В.3 Передавання пакетів і команди BLE
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab4/ark-pzpi-24-1-yatsenko-oleksandr-lab4/firmware/src/main.cpp
+  1 bool onBleCommand(const std::string& name) {
+  2     Guard g;
+  3     if (name == "apply") {
+  4         if (!linkDraft.complete()) return false;
+  5         activeLink = linkDraft;
+  6         store.saveLink(activeLink);
+  7         uploadNow = true;
+  8     } else if (name == "upload") {
+  9         uploadNow = true;
+ 10     } else if (name == "reboot") {
+ 11         restartNow = true;
+ 12     } else if (name == "factory_reset") {
+ 13         store.factoryReset();
+ 14         restartNow = true;
+ 15     } else {
+ 16         return false;
+ 17     }
+ 18     return true;
+ 19 }
+ 20 
+ 21 void runUpload() {
+ 22     parcel::LinkSettings target;
+ 23     { Guard g; target = activeLink; }
+ 24     bool more = target.complete();
+ 25     if (more && !uplink::connect(target)) {
+ 26         lastHttp = 0;
+ 27         Guard g;
+ 28         tracker.onUploadFailed(now(), esp_random());
+ 29         more = false;
+ 30     }
+ 31     while (more) {
+ 32         parcel::Batch batch;
+ 33         { Guard g; batch = tracker.makeBatch(now(), board::kFirmware); }
+ 34         std::string response;
+ 35         const int code = uplink::post(target, batch.json, response);
+ 36         lastHttp = code;
+ 37         Guard g;
+ 38         if (code != 200) {
+ 39             tracker.onUploadFailed(now(), esp_random());
+ 40             break;
+ 41         }
+ 42         uint32_t serverTime = 0;
+ 43         if (tracker.onUploadOk(batch, response, now(), serverTime)) store.saveConfig(tracker.config());
+ 44         if (serverTime && now().unixS == 0) {
+ 45             const timeval tv = {static_cast<time_t>(serverTime), 0};
+ 46             settimeofday(&tv, nullptr);
+ 47         }
+ 48         more = tracker.pendingEvents() || tracker.pendingReadings();
+ 49     }
+ 50     uplink::disconnect();
+ 51 }
+ 52 
+ 53 void lightSleep() {
+ 54     // Wake up on the timer or as soon as the reed switch changes.
+ 55     const gpio_num_t reed = static_cast<gpio_num_t>(board::kReed), button = static_cast<gpio_num_t>(board::kButton);
+ 56     gpio_wakeup_enable(reed, digitalRead(board::kReed) ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
+ 57     gpio_wakeup_enable(button, GPIO_INTR_LOW_LEVEL);
+ 58     esp_sleep_enable_gpio_wakeup();
+ 59     esp_sleep_enable_timer_wakeup(kSleepUs);
+ 60     Serial.flush();
+ 61     if (esp_light_sleep_start() != ESP_OK) delay(10);  // the radio is still switching off
+ 62 }
+     В.4 Перевірка налаштувань підключення
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab4/ark-pzpi-24-1-yatsenko-oleksandr-lab4/firmware/lib/core/src/device_settings.cpp
+  1 bool LinkSettings::apply(const std::string& line) {
+  2     const size_t eq = line.find('=');
+  3     if (eq == std::string::npos) return false;
+  4     const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
+  5     for (char c : value)
+  6         if (static_cast<unsigned char>(c) < 0x20) return false;  // control characters would break an HTTP header
+  7 
+  8     if (key == "wifi_ssid" && !value.empty() && value.size() <= 32) wifiSsid = value;
+  9     else if (key == "wifi_pass" && (value.empty() || (value.size() >= 8 && value.size() <= 63))) wifiPass = value;
+ 10     else if (key == "api_url" && value.compare(0, 8, "https://") == 0 && value.size() > 8 && value.size() <= 120 &&
+ 11              value[value.size() - 1] != '/') apiUrl = value;
+ 12     else if (key == "serial" && value.size() >= 4 && value.size() <= 32) serial = value;
+ 13     else if (key == "device_key" && value.size() >= 32 && value.size() <= 64) deviceKey = value;
+ 14     else return false;
+ 15     return true;
+ 16 }
+2
+
+
+
+
+
+Харків 2026
+

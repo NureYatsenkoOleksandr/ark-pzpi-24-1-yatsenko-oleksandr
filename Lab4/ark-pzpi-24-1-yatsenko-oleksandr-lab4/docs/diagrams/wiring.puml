@@ -1,0 +1,18 @@
+@startuml
+!include style.iuml
+skinparam componentStyle rectangle
+left to right direction
+component "MPU6050\n(адреса 0x68)" as m
+component "DS18B20\n+ резистор 4,7 кОм до 3,3 В" as t
+component "Геркон\n(другий вивід — GND)" as r
+component "Li-ion 3,7 В" as b
+component "Дільник\n100 кОм / 100 кОм" as v
+component "ESP32 DevKit" as e
+component "Кнопка BOOT\n(на платі)" as k
+m -- e : SDA — GPIO21\nSCL — GPIO22
+t -- e : DQ — GPIO4
+r -- e : GPIO27
+b -- v
+v -- e : GPIO34 (ADC1)
+e -- k : GPIO0
+@enduml
