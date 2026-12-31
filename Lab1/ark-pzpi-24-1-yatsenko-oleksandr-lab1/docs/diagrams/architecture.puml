@@ -1,0 +1,24 @@
+@startuml
+!include style.iuml
+skinparam componentStyle rectangle
+component "Вебклієнт\n(зовнішній)" as web
+component "Датчик посилки\nESP32, прошивка C++" as fw
+component "Мобільний клієнт\n(зовнішній)" as phone
+component "Caddy (TLS)" as tls
+component "Web API (FastAPI)" as api
+component "Бізнес-логіка" as logic
+component "Пакетні завдання" as jobs
+database "PostgreSQL" as db
+component "Мовна модель\n(зовнішня)" as llm
+fw <-r-> phone : "   BLE   "
+web -[hidden]r- fw
+web --> tls : HTTPS
+fw --> tls : HTTPS / Wi-Fi
+phone --> tls : HTTPS
+tls --> api : HTTP
+api --> logic
+jobs -[hidden]r- logic
+logic -r-> llm : "  факти\n  для акта  "
+logic --> db : SQL
+jobs --> db : SQL
+@enduml

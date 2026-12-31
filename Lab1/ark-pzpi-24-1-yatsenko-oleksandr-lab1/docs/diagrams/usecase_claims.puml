@@ -1,0 +1,29 @@
+@startuml
+!include style.iuml
+left to right direction
+actor "Клієнт" as cust
+actor "Диспетчер" as disp
+actor "Фахівець\nіз претензій" as agent
+actor "Адміністратор" as adm
+actor "Мовна модель" as llm
+rectangle "Серверна частина ParcelPass: претензії та адміністрування" {
+  usecase "Подати або відкликати\nпретензію" as u10
+  usecase "Переглянути агрегати\nпорушень" as u13
+  usecase "Підтвердити або\nвідхилити порушення" as u9
+  usecase "Ухвалити рішення\nщодо претензії" as u11
+  usecase "Скласти й затвердити\nчернетку акта" as u12
+  usecase "Керувати користувачами\nта ролями" as u14
+  usecase "Змінити системні параметри" as u15
+  usecase "Переглянути журнал дій\nі стан системи" as u16
+}
+cust --> u10
+disp --> u13
+disp --> u9
+agent --> u9
+agent --> u11
+agent --> u12
+adm --> u14
+adm --> u15
+adm --> u16
+u12 --> llm
+@enduml
