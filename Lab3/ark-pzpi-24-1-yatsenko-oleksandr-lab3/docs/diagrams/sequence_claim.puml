@@ -1,0 +1,30 @@
+@startuml
+!include style.iuml
+hide footbox
+actor "Клієнт" as c
+actor "Фахівець" as a
+participant "Web API" as api
+database "PostgreSQL" as db
+participant "Мовна модель" as llm
+c -> api : POST /claims
+api -> db : перевірити вручення, строк, суму
+api --> c : 201, претензія
+a -> api : POST /violations/{id}/review
+api -> db : порушення підтверджено
+a -> api : POST /claims/{id}/take
+a -> api : PUT /claims/{id}/violations
+a -> api : POST /claims/{id}/acts
+api -> db : прочитати підтверджені порушення
+alt модель налаштовано
+  api -> llm : факти без персональних даних
+  llm --> api : текст акта
+  api -> api : звірити номери порушень і числа
+end
+note over api : без моделі або за розбіжності\nтекст складає шаблон
+api -> db : зберегти чернетку і факти
+api --> a : 201, чернетка
+a -> api : POST /acts/{id}/review
+a -> api : POST /claims/{id}/decision
+api -> db : рішення, запис у журнал дій
+api --> a : 200, претензію вирішено
+@enduml

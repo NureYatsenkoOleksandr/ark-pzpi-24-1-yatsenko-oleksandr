@@ -1,0 +1,379 @@
+﻿Міністерство освіти і науки України
+Харківський національний університет радіоелектроніки
+
+
+
+
+
+ЗВІТ
+з лабораторної роботи № 3
+з дисципліни «Аналіз та рефакторинг коду»
+на тему: «Розробка бізнес логіки та функцій адміністрування серверної частини системи»
+
+
+
+
+Виконав	Перевірив
+ст. гр. ПЗПІ-24-1	асистент кафедри ПІ
+Яценко Олександр	Дашенков Д. С.
+     1 ІСТОРІЯ ЗМІН
+№ДатаВерсія звітуОпис змін та виправлень110.12.20261.0Створено всі розділи звіту     2 ЗАВДАННЯ
+     – Розробити бізнес-логіку серверної частини.
+     – Розробити функції адміністрування: користувачі, ролі, параметри, моніторинг, журнали.
+     – Створити програмну реалізацію та UML-діаграми діяльності й взаємодії.
+     – Перевірити роботу серверної частини та завантажити код у GitHub-репозиторій.
+     3 ОПИС ВИКОНАНОЇ РОБОТИ
+     3.1 Життєвий цикл відправлення
+     Відправлення має п'ять станів (рис. Б.1). Перехід можливий лише за виконання умов: опломбувати можна незавершене відправлення, передати – опломбоване, вручити – те, що в дорозі.
+     3.2 Передача між операторами
+     Передача відбувається у два кроки (рис. Б.2). Утримувач змінюється лише після того, як другий оператор огляне пломбу та підтвердить приймання. Якщо номер пломби не збігається або вона пошкоджена, створюється критичне порушення сторони, яка передавала посилку.
+     Кожна дія потрапляє до журналу. Запис містить хеш SHA-256 від свого вмісту та хешу попереднього запису. Зміна старого запису порушує ланцюг, і сервер показує номер першого пошкодженого запису.
+     Захист має межу: адміністратор бази, який вимкне тригер і перерахує всі хеші, зможе підробити ланцюг. Щоб це виявити, останній хеш потрібно періодично зберігати поза системою.
+     3.3 Виявлення порушень
+     Дані з буфера датчика надходять із запізненням і не за порядком. Тому сервер після кожного пакета обчислює порушення з усього ряду подій посилки (рис. Б.3), а не лише з нових записів. Результат не залежить від порядку надходження.
+Таблиця 3.1 – Правила виявлення
+ПорушенняУмоваТяжкістьУдарПрискорення не менше за межу посилки; удари з паузою до 60 с об'єднуютьсяВід 1,5 межі – значне, від 2,5 – критичнеТемператураВихід за межі щонайменше 10 хв; пауза понад 1 год розриває епізодВідхилення від 2 °C – значне, від 5 °C – критичнеВідкриванняКришку відкрито за чинної пломбиКритичнеПломбаРозбіжність номера або пошкодження під час прийманняКритичне
+     Наведені числові значення є початковими, адміністратор може їх змінити. Відповідальним стає перевізник, у якого посилка була на початку епізоду.
+     Рішення людини має перевагу: розглянуте порушення не змінюється автоматично. Якщо пізні дані показали тяжчу подію, порушення повертається на розгляд, за винятком випадку, коли претензію вже вирішено.
+     3.4 Претензії
+     Претензію приймають після вручення, протягом 14 діб і на суму не більшу за оголошену вартість. Для задоволення потрібне хоча б одне підтверджене порушення. Рекомендована сума становить:
+S = min(V * k, C),
+     де V – оголошена вартість, грн; k – частка за найтяжчим порушенням (0,1; 0,5 або 1); C – сума вимоги, грн.
+     Остаточну суму визначає фахівець. Він не може вирішувати власну претензію.
+     3.5 Чернетка акта порушення
+     Послідовність складання акта показано на рисунку Б.4. Модель отримує лише підтверджені порушення та код відправлення. Імена, телефони й текст претензії не передаються.
+     Відповідь моделі перевіряється автоматично: в акті мають бути посилання на всі підтверджені порушення й не може бути чисел, яких немає у фактах. Якщо перевірку не пройдено або модель недоступна, акт складається за шаблоном, а причина зберігається. Перевірка не оцінює змісту слів, тому акт набуває чинності лише після затвердження людиною.
+     3.6 Пакетні завдання
+     – Щочверть години добові агрегати порушень перераховуються за перевізниками, видами й тяжкістю.
+     – Вручені посилки, старші за 30 діб, архівуються: зберігається паспорт із контрольною сумою, «сирі» виміри температури видаляються. Посилки з відкритою претензією пропускаються.
+     – Блокування advisory lock [1] не дає двом процесам виконувати завдання одночасно.
+     3.7 Функції адміністрування
+Таблиця 3.2 – Функції адміністрування
+ФункціяРеалізаціяКористувачі та роліП'ять ролей; останнього адміністратора вимкнути неможливоСистемні параметри13 параметрів із допустимими межами, зміна без перезапускуЖурнал дійХто, коли й що змінив; фільтри за дією, користувачем, часомМоніторингНедоступні датчики, низький заряд, обсяг приймання за годинуДатчикиРеєстрація, перевипуск ключа, віддалена конфігураціяЗахист входуПісля п'яти невдалих спроб вхід блокується на 15 хв
+     3.8 Рефакторинг коду
+     Після реалізації функцій код сервера було впорядковано без зміни поведінки. Основні прийоми:
+     – виділення методу: довгі функції поділено на короткі, кожна з яких виконує одну дію;
+     – виділення модуля: моделі, схеми та маршрути розділено за темами; алгоритми виявлення порушень відокремлено від роботи з базою;
+     – перенесення методу: правила щодо користувачів, датчиків і довідників перенесено з маршрутів до сервісів;
+     – введення об'єкта-параметра: номер, стан і примітку про пломбу об'єднує клас SealInspection;
+     – заміна магічних чисел іменованими константами та скорочених імен – змістовними;
+     – коментарі англійською пояснюють причину рішення, а не повторюють код.
+Таблиця 3.3 – Показники коду сервера
+ПоказникДоПісляНайдовша функція, рядків5234Найбільший файл, рядків491218Файлів Python3360
+     Стиль, імена, складність і невикористаний код перевіряє Ruff; зауважень немає. Незмінність поведінки підтверджено тими самими 44 тестами та порівнянням специфікації OpenAPI: шляхи, параметри й схеми збігаються.
+     3.9 Перевірка роботи
+     Алгоритми перевірено окремо від бази даних, правила й адміністрування – через API. Усі 44 тести пройдено. Зокрема підтверджено:
+     – пізній пакет покладає відповідальність на перевізника, який мав посилку в момент удару;
+     – відкривання під час офіційного огляду порушенням не стає;
+     – вигадане моделлю число призводить до використання шаблону;
+     – п'ять хибних PIN блокують вручення до втручання диспетчера;
+     – паспорт до архівації та після неї однаковий.
+     Відповіді мовної моделі в тестах замінено підготовленими. Справжню мовну модель до системи не підключено, тому в демонстрації акт складено за шаблоном.
+     4 ВИСНОВКИ
+     У результаті виконання лабораторної роботи реалізовано бізнес-логіку передач, виявлення порушень, претензій та складання актів.
+     Реалізовано керування користувачами, ролями й параметрами, моніторинг і журнал дій.
+     Отримано навички проєктування алгоритмів, стійких до запізнілих та повторних даних, і побудови діаграм діяльності та взаємодії.
+     Код упорядковано за допомогою типових прийомів рефакторингу без зміни поведінки API.
+     Обмеження: порушення обчислюються за всіма подіями посилки, тому за дуже тривалих перевезень із частими вимірами час обробки пакета зростатиме.
+     5 ВИКОРИСТАНІ ДЖЕРЕЛА
+     1. Explicit Locking. PostgreSQL 16 Documentation. URL: https://www.postgresql.org/docs/16/explicit-locking.html (дата звернення: 10.12.2026).
+ДОДАТОК А
+Відеозапис
+     Відеозапис презентації результатів лабораторної роботи: https://youtu.be/6euRvItxKgA
+     Хронологічний опис відеозапису:
+     00:00 – Вступ
+     00:30  –  Пломба та передача між операторами
+     01:39  –  Виявлення порушень за даними датчика
+     03:01 – Вручення та претензія
+     04:16 – Чернетка акта та рішення
+     04:42 – Журнал посилки
+     04:52 – Адміністрування: системні параметри
+     06:25 – Адміністрування: користувачі
+     06:50 – Журнал дій користувачів
+     07:31 – Моніторинг
+     07:53 – Пакетні завдання та висновки
+ДОДАТОК Б
+Графічні матеріали
+
+Рисунок Б.1 – UML-діаграма станів відправлення
+
+Рисунок Б.2 – UML-діаграма діяльності: передача посилки
+
+Рисунок Б.3 – UML-діаграма діяльності: виявлення порушень
+
+Рисунок Б.4 – UML-діаграма взаємодії: претензія та акт
+ДОДАТОК В
+Програмний код
+     В.1 Виявлення епізодів ударів і температури
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab3/ark-pzpi-24-1-yatsenko-oleksandr-lab3/server/app/services/detection.py
+  1 def shock_episodes(shocks: Iterable[Sample], limit: float, config: Config) -> list[Episode]:
+  2     """Merge shocks above the limit that are at most shock_merge_s apart."""
+  3     above_limit = sorted(shock for shock in shocks if shock[1] >= limit)
+  4     groups: list[list[Sample]] = []
+  5     for sample in above_limit:
+  6         if groups and _seconds_between(groups[-1][-1], sample) <= config["shock_merge_s"]:
+  7             groups[-1].append(sample)
+  8         else:
+  9             groups.append([sample])
+ 10     return [_shock_episode(group, limit, config) for group in groups]
+ 11 
+ 12 def temperature_episodes(
+ 13     readings: Iterable[Sample], low: float, high: float, config: Config
+ 14 ) -> list[Episode]:
+ 15     """Find continuous excursions that last at least temp_grace_s."""
+ 16     episodes = []
+ 17     for group in _out_of_range_groups(readings, low, high, config["temp_gap_s"]):
+ 18         if _seconds_between(group[0], group[-1]) >= config["temp_grace_s"]:
+ 19             episodes.append(_temperature_episode(group, low, high, config))
+ 20     return episodes
+ 21 
+ 22 def _out_of_range_groups(
+ 23     readings: Iterable[Sample], low: float, high: float, max_gap_s: float
+ 24 ) -> list[list[Sample]]:
+ 25     groups: list[list[Sample]] = []
+ 26     previous: Sample | None = None
+ 27     for sample in sorted(readings):
+ 28         if low <= sample[1] <= high:
+ 29             previous = None
+ 30             continue
+ 31         if previous and _seconds_between(previous, sample) <= max_gap_s:
+ 32             groups[-1].append(sample)
+ 33         else:
+ 34             groups.append([sample])
+ 35         previous = sample
+ 36     return groups
+ 37 
+ 38 def carrier_at(handoffs: Sequence[Handoff], moment: datetime) -> int | None:
+ 39     """Return the carrier responsible at the moment; None means the sender or recipient."""
+ 40     accepted = (h for h in handoffs if h.status is HandoffStatus.accepted)
+ 41     holder = None
+ 42     for handoff in sorted(accepted, key=lambda h: h.resolved_at):
+ 43         if handoff.resolved_at > moment:
+ 44             break
+ 45         holder = handoff.to_carrier_id
+ 46     return holder
+     В.2 Узгодження порушень із даними датчика
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab3/ark-pzpi-24-1-yatsenko-oleksandr-lab3/server/app/services/violations.py
+  1 def rebuild(db: Session, shipment_id: int) -> None:
+  2     """Recompute violations of the shipment from its current sensor data."""
+  3     shipment = lock_shipment(db, shipment_id)
+  4     if shipment.archived_at:
+  5         return
+  6     unmatched = _stored_sensor_violations(db, shipment_id)
+  7     handoffs = db.scalars(select(Handoff).where(Handoff.shipment_id == shipment_id)).all()
+  8 
+  9     for episode in _detect_episodes(db, shipment):
+ 10         violation = _find_match(unmatched, episode)
+ 11         if violation is None:
+ 12             violation = Violation(shipment_id=shipment_id, status=ViolationStatus.detected)
+ 13             db.add(violation)
+ 14         else:
+ 15             unmatched.remove(violation)
+ 16             if not _may_update(db, violation, episode):
+ 17                 continue
+ 18         _copy_episode(violation, episode)
+ 19         violation.responsible_carrier_id = carrier_at(handoffs, episode.started_at)
+ 20 
+ 21     _delete_outdated(db, unmatched)
+ 22     db.flush()
+ 23 
+ 24 def _find_match(violations: list[Violation], episode: Episode) -> Violation | None:
+ 25     """Find a stored violation of the same kind that overlaps the episode in time."""
+ 26     overlapping = [
+ 27         violation
+ 28         for violation in violations
+ 29         if violation.kind is episode.kind
+ 30         and violation.started_at <= episode.ended_at
+ 31         and violation.ended_at >= episode.started_at
+ 32     ]
+ 33     # A reviewed violation comes first, so that a human decision is not duplicated.
+ 34     overlapping.sort(key=lambda violation: violation.status is ViolationStatus.detected)
+ 35     return overlapping[0] if overlapping else None
+ 36 
+ 37 def _may_update(db: Session, violation: Violation, episode: Episode) -> bool:
+ 38     """Keep a reviewed violation as is, unless new data shows a more severe event."""
+ 39     if violation.status is ViolationStatus.detected:
+ 40         return True
+ 41     is_worse = episode.severity.rank > violation.severity.rank
+ 42     if not is_worse or _in_decided_claim(db, violation.id):
+ 43         return False
+ 44     audit(
+ 45         db,
+ 46         None,
+ 47         "violation.reopen",
+ 48         "violation",
+ 49         violation.id,
+ 50         old=violation.severity.value,
+ 51         new=episode.severity.value,
+ 52     )
+ 53     violation.status = ViolationStatus.detected
+ 54     return True
+     В.3 Приймання посилки
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab3/ark-pzpi-24-1-yatsenko-oleksandr-lab3/server/app/services/handoffs.py
+  1 def accept(db: Session, user: User, handoff_id: int, inspection: SealInspection) -> Handoff:
+  2     shipment, handoff = _lock_pending(db, handoff_id)
+  3     _ensure_receiver(user, handoff)
+  4     _resolve(handoff, user, HandoffStatus.accepted)
+  5     seal_ok = _record_inspection(db, shipment, handoff, inspection)
+  6 
+  7     shipment.current_carrier_id = handoff.to_carrier_id
+  8     shipment.status = ShipmentStatus.in_transit
+  9     _log_receipt(db, shipment, user, "handoff_accepted", handoff, seal_ok)
+ 10     return handoff
+     В.4 Звіряння пломби
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab3/ark-pzpi-24-1-yatsenko-oleksandr-lab3/server/app/services/seals.py
+  1 def verify_on_handoff(
+  2     db: Session, shipment: Shipment, handoff: Handoff, inspection: SealInspection
+  3 ) -> bool:
+  4     """Compare the inspected seal with the active one.
+  5 
+  6     A mismatch is recorded as a violation by the side that handed the parcel over.
+  7     """
+  8     seal = find_active(db, shipment.id)
+  9     if seal and inspection.intact and inspection.code == seal.code:
+ 10         return True
+ 11 
+ 12     if seal:
+ 13         seal.status = SealStatus.broken
+ 14         seal.removed_at = handoff.resolved_at
+ 15         seal.removed_by_id = handoff.resolved_by_id
+ 16         seal.removal_basis = f"Розбіжність під час передачі №{handoff.id}"
+ 17     db.add(
+ 18         Violation(
+ 19             shipment_id=shipment.id,
+ 20             kind=ViolationKind.seal,
+ 21             severity=Severity.critical,
+ 22             started_at=handoff.resolved_at,
+ 23             ended_at=handoff.resolved_at,
+ 24             responsible_carrier_id=handoff.from_carrier_id,
+ 25         )
+ 26     )
+ 27     return False
+     В.5 Ланцюг хешів журналу передач
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab3/ark-pzpi-24-1-yatsenko-oleksandr-lab3/server/app/services/journal.py
+  1 def entry_hash(entry: JournalEntry) -> str:
+  2     """Hash all fields of the entry, including the hash of the previous one."""
+  3     created_at = entry.created_at.astimezone(UTC).isoformat(timespec="microseconds")
+  4     content = [
+  5         entry.shipment_id,
+  6         entry.seq,
+  7         entry.action,
+  8         entry.actor_id,
+  9         entry.payload,
+ 10         created_at,
+ 11         entry.prev_hash,
+ 12     ]
+ 13     encoded = json.dumps(content, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+ 14     return hashlib.sha256(encoded.encode()).hexdigest()
+ 15 
+ 16 def append(db: Session, shipment: Shipment, actor: User, action: str, **payload) -> JournalEntry:
+ 17     """Add an entry. The caller must hold the shipment lock (see lock_shipment)."""
+ 18     last = db.scalar(
+ 19         select(JournalEntry)
+ 20         .where(JournalEntry.shipment_id == shipment.id)
+ 21         .order_by(JournalEntry.seq.desc())
+ 22         .limit(1)
+ 23     )
+ 24     entry = JournalEntry(
+ 25         shipment_id=shipment.id,
+ 26         seq=last.seq + 1 if last else 1,
+ 27         action=action,
+ 28         actor_id=actor.id,
+ 29         payload=payload,
+ 30         created_at=utcnow(),
+ 31         prev_hash=last.hash if last else GENESIS_HASH,
+ 32     )
+ 33     entry.hash = entry_hash(entry)
+ 34     db.add(entry)
+ 35     db.flush()
+ 36     return entry
+ 37 
+ 38 def first_broken_seq(items: list[JournalEntry]) -> int | None:
+ 39     """Return the number of the first damaged entry, or None if the chain is intact."""
+ 40     prev_hash = GENESIS_HASH
+ 41     for expected_seq, entry in enumerate(items, start=1):
+ 42         is_linked = entry.seq == expected_seq and entry.prev_hash == prev_hash
+ 43         if not is_linked or entry.hash != entry_hash(entry):
+ 44             return expected_seq
+ 45         prev_hash = entry.hash
+ 46     return None
+     В.6 Перевірка тексту від мовної моделі
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab3/ark-pzpi-24-1-yatsenko-oleksandr-lab3/server/app/services/acts.py
+  1 def write_act(facts: dict) -> ActText:
+  2     """Use the model if possible; otherwise fill in the template and remember the reason."""
+  3     if not llm.is_enabled():
+  4         return _template_text(facts, "LLM не налаштовано")
+  5     try:
+  6         body = llm.generate_act(facts)
+  7     except llm.LlmError as error:
+  8         return _template_text(facts, str(error))
+  9     problem = find_problem(body, facts)
+ 10     if problem:
+ 11         return _template_text(facts, problem)
+ 12     return ActText(body=body, source="llm", model=get_settings().llm_model)
+ 13 
+ 14 def find_problem(text: str, facts: dict) -> str | None:
+ 15     """Return the reason why the text contradicts the facts, or None if it does not."""
+ 16     expected_ids = {violation["id"] for violation in facts["порушення"]}
+ 17     cited_ids = {int(number) for number in VIOLATION_MARK.findall(text)}
+ 18     if cited_ids != expected_ids:
+ 19         return "перелік порушень в акті не збігається з підтвердженим"
+ 20 
+ 21     list_numbers = {str(number) for number in range(1, len(expected_ids) + 1)}
+ 22     known_numbers = _numbers_in(json.dumps(facts, ensure_ascii=False)) | list_numbers
+ 23     unknown_numbers = sorted(_numbers_in(text) - known_numbers)
+ 24     if unknown_numbers:
+ 25         listed = ", ".join(unknown_numbers[:MAX_LISTED_NUMBERS])
+ 26         return f"в акті є числа, яких немає у фактах: {listed}"
+ 27     return None
+     В.7 Адміністрування користувачів
+     GitHub репозиторій: https://github.com/NureYatsenkoOleksandr/ark-pzpi-24-1-yatsenko-oleksandr/blob/main/Lab3/ark-pzpi-24-1-yatsenko-oleksandr-lab3/server/app/services/users.py
+  1 def update(db: Session, admin: User, user_id: int, changes: dict) -> User:
+  2     # Locking all administrators stops two parallel requests from disabling the last one.
+  3     db.scalars(
+  4         select(User.id).where(User.role == Role.admin).order_by(User.id).with_for_update()
+  5     ).all()
+  6     user = db.get(User, user_id, populate_existing=True)
+  7     if not user:
+  8         raise not_found("Користувач")
+  9 
+ 10     old_role, new_role = user.role, changes.get("role", user.role)
+ 11     new_values = {key: value for key, value in changes.items() if key != "password"}
+ 12     if new_role is not Role.operator:
+ 13         new_values.setdefault("carrier_id", None)
+ 14     _check_carrier(db, new_role, new_values.get("carrier_id", user.carrier_id))
+ 15     _ensure_admin_remains(db, user, new_role, changes.get("is_active", user.is_active))
+ 16 
+ 17     for field, value in new_values.items():
+ 18         setattr(user, field, value)
+ 19     if "password" in changes:
+ 20         user.password_hash = hash_secret(changes["password"])
+ 21         _reset_lock(user)
+ 22     audit(
+ 23         db,
+ 24         admin,
+ 25         "user.update",
+ 26         "user",
+ 27         user_id,
+ 28         old_role=old_role.value,
+ 29         new_role=new_role.value,
+ 30         fields=sorted(changes),
+ 31     )
+ 32     return user
+ 33 
+ 34 def _ensure_admin_remains(db: Session, user: User, new_role: Role, stays_active: bool) -> None:
+ 35     is_active_admin = user.role is Role.admin and user.is_active
+ 36     keeps_access = new_role is Role.admin and stays_active
+ 37     if not is_active_admin or keeps_access:
+ 38         return
+ 39     active_admins = select(func.count()).where(User.role == Role.admin, User.is_active)
+ 40     if db.scalar(active_admins) == 1:
+ 41         raise conflict("last_admin", "Не можна вимкнути останнього адміністратора")
+2
+
+
+
+
+
+Харків 2026
+

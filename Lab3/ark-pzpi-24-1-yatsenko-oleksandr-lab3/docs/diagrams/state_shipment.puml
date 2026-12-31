@@ -1,0 +1,17 @@
+@startuml
+!include style.iuml
+state "Створено" as created
+state "Опломбовано" as sealed
+state "У дорозі" as transit
+state "Вручено" as delivered
+state "Скасовано" as cancelled
+[*] --> created
+created --> sealed : накладено пломбу
+created --> cancelled : скасування
+sealed --> cancelled : скасування
+sealed --> transit : перший перевізник\nприйняв посилку
+transit --> transit : передача між\nперевізниками
+transit --> delivered : вручення за PIN
+delivered --> [*]
+cancelled --> [*]
+@enduml

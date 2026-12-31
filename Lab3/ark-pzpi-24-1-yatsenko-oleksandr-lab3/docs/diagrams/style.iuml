@@ -1,0 +1,22 @@
+skinparam monochrome true
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName Liberation Serif
+skinparam defaultFontSize 14
+skinparam roundcorner 0
+skinparam ArrowColor black
+skinparam ClassBackgroundColor white
+skinparam ActivityBackgroundColor white
+skinparam ComponentBackgroundColor white
+skinparam UsecaseBackgroundColor white
+skinparam SequenceParticipantBackgroundColor white
+skinparam SequenceGroupBackgroundColor white
+skinparam SequenceGroupBodyBackgroundColor white
+skinparam SequenceLifeLineBackgroundColor white
+skinparam StateBackgroundColor white
+skinparam NodeBackgroundColor white
+skinparam DatabaseBackgroundColor white
+skinparam RectangleBackgroundColor white
+skinparam NoteBackgroundColor white
+skinparam ActorBackgroundColor white
+skinparam FileBackgroundColor white
